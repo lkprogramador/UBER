@@ -22,9 +22,10 @@
   <h1>👨‍👩‍👧 Família ao vivo</h1>
   <div id="estado">Conectando…</div>
 </header>
-<img id="video" alt="Vídeo do carro" style="width:100%;background:#111;aspect-ratio:4/3;object-fit:cover">
+<img id="video" alt="Vídeo do carro" style="width:100%;background:#111;max-height:78vh;object-fit:contain">
+<button id="ouvir">🔊 Ouvir áudio do carro</button>
 <div id="loc">Localização: buscando…</div>
-<div style="padding:0 14px 14px;color:#bdbdbd">Vídeo ao vivo da câmera do carro. Se ficar parado, peça um link novo ao motorista.</div>
+<div style="padding:0 14px 14px;color:#bdbdbd">Vídeo e áudio ao vivo do carro, com rua, data e hora gravados na imagem. Se ficar parado, peça um link novo ao motorista.</div>
 <script>
 const q = new URLSearchParams(location.search);
 const sala = q.get('sala') || '', senha = q.get('senha') || '';
@@ -66,6 +67,42 @@ async function buscarLocalizacao() {
   } catch (e) {}
   setTimeout(buscarLocalizacao, 15000);
 }
+
+let audioCtx = null, proximoAudio = 0, ultimoSeqAudio = 0, ouvindo = false;
+document.getElementById('ouvir').onclick = async () => {
+  audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+  await audioCtx.resume();
+  ouvindo = true; proximoAudio = audioCtx.currentTime + 0.6;
+  document.getElementById('ouvir').textContent = '🔊 Áudio ligado';
+  buscarAudio();
+};
+async function buscarAudio() {
+  if (!ouvindo) return;
+  try {
+    const r = await fetch('/audio?sala='+encodeURIComponent(sala)
+      +'&senha='+encodeURIComponent(senha)+'&desde='+ultimoSeqAudio);
+    if (r.ok) {
+      const j = await r.json();
+      for (const a of (j.audios || [])) {
+        if (a.seq <= ultimoSeqAudio) continue;
+        ultimoSeqAudio = a.seq;
+        const bin = atob(a.pcm), bytes = new Uint8Array(bin.length);
+        for (let i=0;i<bin.length;i++) bytes[i]=bin.charCodeAt(i);
+        const amostras = new Int16Array(bytes.buffer, 0, Math.floor(bytes.length/2));
+        const buf = audioCtx.createBuffer(1, amostras.length, a.taxa || 32000);
+        const canal = buf.getChannelData(0);
+        for (let i=0;i<amostras.length;i++) canal[i]=amostras[i]/32768;
+        const fonte = audioCtx.createBufferSource();
+        fonte.buffer = buf; fonte.connect(audioCtx.destination);
+        proximoAudio = Math.max(proximoAudio, audioCtx.currentTime + 0.15);
+        fonte.start(proximoAudio);
+        proximoAudio += buf.duration;
+      }
+    }
+  } catch (e) {}
+  setTimeout(buscarAudio, 350);
+}
+
 if (!sala || !senha) estado.textContent = 'Link incompleto.';
 else { buscarQuadro(); buscarLocalizacao(); }
 </script>

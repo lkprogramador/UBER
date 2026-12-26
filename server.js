@@ -33,7 +33,7 @@ function salaValida(sala, senha, criar) {
   let s = salas.get(sala);
   if (!s && criar && sala && senha) {
     s = { senha, expira: agora + 2 * 60 * 60 * 1000,
-          localizacao: null, sinais: [], quadro: null, quadroEm: 0 };
+          localizacao: null, sinais: [], quadro: null, quadroEm: 0, audios: [] };
     salas.set(sala, s);
   }
   if (!s || s.senha !== senha || s.expira < agora) return null;
@@ -71,7 +71,7 @@ const server = http.createServer(async (req, res) => {
     if (!sala) return json(res, 403, { erro: 'sala/senha inválida ou expirada' });
     const partes = []; let total = 0;
     req.on('data', (c) => { total += c.length;
-      if (total > 500000) req.destroy(); else partes.push(c); });
+      if (total > 900000) req.destroy(); else partes.push(c); });
     req.on('end', () => { sala.quadro = Buffer.concat(partes);
       sala.quadroEm = Date.now(); json(res, 200, { ok: true }); });
     return;
@@ -84,6 +84,31 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(200, { 'Content-Type': 'image/jpeg',
       'Cache-Control': 'no-store', 'X-Quadro-Em': String(sala.quadroEm) });
     return res.end(sala.quadro);
+  }
+
+  if (u.pathname === '/audio' && req.method === 'POST') {
+    const sala = salaValida(u.searchParams.get('sala'),
+      u.searchParams.get('senha'), true);
+    if (!sala) return json(res, 403, { erro: 'sala/senha inválida ou expirada' });
+    const partes = []; let total = 0;
+    req.on('data', (c) => { total += c.length;
+      if (total > 200000) req.destroy(); else partes.push(c); });
+    req.on('end', () => {
+      sala.audios.push({ seq: Number(u.searchParams.get('seq') || 0),
+        taxa: Number(u.searchParams.get('taxa') || 32000),
+        quando: Date.now(), pcm: Buffer.concat(partes).toString('base64') });
+      const corte = Date.now() - 20000;
+      sala.audios = sala.audios.filter((a) => a.quando > corte).slice(-60);
+      json(res, 200, { ok: true });
+    });
+    return;
+  }
+  if (u.pathname === '/audio' && req.method === 'GET') {
+    const sala = salaValida(u.searchParams.get('sala'),
+      u.searchParams.get('senha'), false);
+    if (!sala) return json(res, 403, { erro: 'sala/senha inválida ou expirada' });
+    const desde = Number(u.searchParams.get('desde') || 0);
+    return json(res, 200, { audios: sala.audios.filter((a) => a.seq > desde) });
   }
   // Sinalização WebRTC por long-polling: quem envia marca "de"
   // (motorista/familia); quem busca pede sinais do outro lado.
