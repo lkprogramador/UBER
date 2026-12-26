@@ -1,0 +1,1 @@
+{"description":"Servidor Familia ao vivo do Meu Copiloto: localizacao e sinalizacao WebRTC por sala com senha.","engines":{"node":">=18"},"main":"server.js","name":"blekinho-familia-ao-vivo","private":true,"scripts":{"start":"node server.js"},"version":"1.0.0"}
