@@ -9,6 +9,7 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const PORT = process.env.PORT || 8080;
 const salas = new Map(); // sala -> {senha, expira, localizacao, sinais: []}
 
@@ -33,7 +34,7 @@ function salaValida(sala, senha, criar) {
   let s = salas.get(sala);
   if (!s && criar && sala && senha) {
     s = { senha, expira: agora + 2 * 60 * 60 * 1000,
-          localizacao: null, sinais: [], quadro: null, quadroEm: 0, audios: [] };
+          localizacao: null, sinais: [], quadro: null, quadroEm: 0, audios: [], clientes: new Set() };
     salas.set(sala, s);
   }
   if (!s || s.senha !== senha || s.expira < agora) return null;
@@ -133,4 +134,56 @@ const server = http.createServer(async (req, res) => {
   }
   return json(res, 404, { erro: 'não encontrado' });
 });
+
+// WebSocket binario persistente: motorista -> familia, sem POST por quadro.
+// Tipo 1=JPEG, 2=audio ADPCM. Video velho e descartado se a rede da
+// familia estiver atrasada; audio tem prioridade.
+function wsEnviar(socket, dados) {
+  if (socket.destroyed) return false;
+  const tam = dados.length; let cab;
+  if (tam < 126) { cab = Buffer.alloc(2); cab[1] = tam; }
+  else if (tam < 65536) { cab = Buffer.alloc(4); cab[1] = 126; cab.writeUInt16BE(tam, 2); }
+  else { cab = Buffer.alloc(10); cab[1] = 127; cab.writeBigUInt64BE(BigInt(tam), 2); }
+  cab[0] = 0x82;
+  return socket.write(Buffer.concat([cab, dados]));
+}
+server.on('upgrade', (req, socket) => {
+  const u = new URL(req.url, 'http://x');
+  if (u.pathname !== '/ws') return socket.destroy();
+  const papel = u.searchParams.get('papel');
+  const sala = salaValida(u.searchParams.get('sala'), u.searchParams.get('senha'), papel === 'motorista');
+  const chave = req.headers['sec-websocket-key'];
+  if (!sala || !chave) return socket.destroy();
+  const aceite = crypto.createHash('sha1').update(chave + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
+  socket.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ' + aceite + '\r\n\r\n');
+  socket.setNoDelay(true);
+  const cliente = { socket, papel }; sala.clientes.add(cliente);
+  let resto = Buffer.alloc(0);
+  socket.on('data', (chunk) => {
+    resto = Buffer.concat([resto, chunk]);
+    while (resto.length >= 2) {
+      const opcode = resto[0] & 15; const mascarado = (resto[1] & 128) !== 0;
+      let tam = resto[1] & 127; let pos = 2;
+      if (tam === 126) { if (resto.length < 4) return; tam = resto.readUInt16BE(2); pos = 4; }
+      else if (tam === 127) { if (resto.length < 10) return; tam = Number(resto.readBigUInt64BE(2)); pos = 10; }
+      const mascara = mascarado ? resto.slice(pos, pos + 4) : null; if (mascarado) pos += 4;
+      if (resto.length < pos + tam) return;
+      const dados = Buffer.from(resto.slice(pos, pos + tam));
+      if (mascara) for (let i = 0; i < dados.length; i++) dados[i] ^= mascara[i % 4];
+      resto = resto.slice(pos + tam);
+      if (opcode === 8) return socket.end();
+      if (opcode === 9) { socket.write(Buffer.from([0x8a, 0])); continue; }
+      if (opcode !== 2 || papel !== 'motorista' || !dados.length) continue;
+      if (dados[0] === 1) { sala.quadro = dados.slice(1); sala.quadroEm = Date.now(); }
+      for (const c of sala.clientes) {
+        if (c.papel !== 'familia') continue;
+        if (dados[0] === 1 && c.socket.writableLength > 262144) continue; // descarta video velho
+        wsEnviar(c.socket, dados);
+      }
+    }
+  });
+  const sair = () => sala.clientes.delete(cliente);
+  socket.on('close', sair); socket.on('error', sair);
+});
+
 server.listen(PORT, () => console.log('Família ao vivo na porta ' + PORT));
