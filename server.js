@@ -63,7 +63,7 @@ const server = http.createServer(async (req, res) => {
     const b = await lerBody(req);
     const s = salaValida(b.sala, b.senha, true);
     if (!s) return json(res, 403, { erro: 'sala/senha inválida ou expirada' });
-    s.localizacao = { lat: b.lat, lon: b.lon, quando: b.quando || Date.now() };
+    s.localizacao = { lat: b.lat, lon: b.lon, quando: b.quando || Date.now(), rua: String(b.rua || '').slice(0, 160) };
     return json(res, 200, { ok: true });
   }
   if (u.pathname === '/localizacao' && req.method === 'GET') {

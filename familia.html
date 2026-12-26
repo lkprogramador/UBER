@@ -6,6 +6,7 @@
 <canvas id="video" width="450" height="800"></canvas>
 <button id="ouvir">🔇 Áudio desligado — tocar para ouvir o carro</button>
 <div class="dica">Toque no botão para ligar o áudio. Toque de novo para desligar.<br>Se abrir neste mesmo celular que transmite, pode dar microfonia — o certo é abrir em outro aparelho.</div>
+<div id="legenda" style="background:#111;border-top:3px solid #00e676;padding:12px 14px;font-size:19px;font-weight:700;line-height:1.35">📍 Rua atual: buscando GPS<br>🕐 <span id="relogio">--/--/---- --:--:--</span></div>
 <div id="loc">Localização: buscando…</div>
 <div style="padding:0 14px 14px;color:#bdbdbd">Vídeo e áudio ao vivo, com rua, data e hora na imagem. Fica ligado enquanto o aplicativo do motorista estiver conectado.</div>
 <script>
@@ -69,9 +70,16 @@ function conectar(){
  ws.onerror=()=>ws.close();
 }
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&(!window._ws||window._ws.readyState>1))conectar();});
+let ruaAtual='Rua atual: buscando GPS';
+function relogio(){const el=document.getElementById('relogio');
+ if(el)el.textContent=new Date().toLocaleString('pt-BR');
+ const leg=document.getElementById('legenda');
+ if(leg)leg.firstChild.textContent='📍 '+ruaAtual;}
+setInterval(relogio,1000);relogio();
 async function buscarLocalizacao(){try{const r=await fetch('/localizacao?sala='+encodeURIComponent(sala)+'&senha='+encodeURIComponent(senha));
- if(r.ok){const j=await r.json();if(j.localizacao){const{lat,lon,quando}=j.localizacao;
- locEl.innerHTML='📍 Localização ('+new Date(quando).toLocaleTimeString('pt-BR')+'): <a target="_blank" href="https://www.google.com/maps?q='+lat+','+lon+'">abrir no mapa</a>';}}}catch(e){}
- setTimeout(buscarLocalizacao,15000);}
+ if(r.ok){const j=await r.json();if(j.localizacao){const{lat,lon,quando,rua}=j.localizacao;
+ if(rua)ruaAtual=rua;relogio();
+ locEl.innerHTML='Localização atualizada às '+new Date(quando).toLocaleTimeString('pt-BR')+' — <a target="_blank" href="https://www.google.com/maps?q='+lat+','+lon+'">abrir no mapa (opcional)</a>';}}}catch(e){}
+ setTimeout(buscarLocalizacao,10000);}
 if(!sala||!senha)estado.textContent='Link incompleto.';else{conectar();buscarLocalizacao();}
 </script></body></html>
