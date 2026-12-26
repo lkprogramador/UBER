@@ -5,7 +5,7 @@
 // HTTP para sinalização (oferta/resposta/ICE) e localização.
 // Rode: node server.js  (PORT=8080) atrás de HTTPS (ex.: Caddy,
 // Cloudflare Tunnel ou hospedagem gratuita com HTTPS).
-// Salas expiram em 2h. Senha obrigatória em toda chamada.
+// Sem expiracao enquanto motorista conectado/ativo; limpeza so apos inatividade longa. Senha obrigatoria.
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
@@ -33,16 +33,22 @@ function salaValida(sala, senha, criar) {
   const agora = Date.now();
   let s = salas.get(sala);
   if (!s && criar && sala && senha) {
-    s = { senha, expira: agora + 2 * 60 * 60 * 1000,
+    s = { senha, expira: agora + 24 * 60 * 60 * 1000, ultimaAtividadeMotorista: agora,
           localizacao: null, sinais: [], quadro: null, quadroEm: 0, audios: [], clientes: new Set() };
     salas.set(sala, s);
   }
-  if (!s || s.senha !== senha || s.expira < agora) return null;
+  if (!s || s.senha !== senha) return null;
+  const motoristaConectado=[...s.clientes].some((c)=>c.papel==='motorista');
+  if (s.expira < agora && !motoristaConectado) return null;
+  if (criar) { s.expira = agora + 24 * 60 * 60 * 1000; s.ultimaAtividadeMotorista = agora; }
   return s;
 }
 setInterval(() => {
   const agora = Date.now();
-  for (const [k, v] of salas) if (v.expira < agora) salas.delete(k);
+  for (const [k, v] of salas) {
+    const motoristaConectado=[...v.clientes].some((c)=>c.papel==='motorista');
+    if (!motoristaConectado && v.expira < agora) salas.delete(k);
+  }
 }, 60000);
 
 const server = http.createServer(async (req, res) => {
@@ -113,6 +119,14 @@ const server = http.createServer(async (req, res) => {
     const ultimoSeq = sala.audios.length ? sala.audios[sala.audios.length-1].seq : 0;
     return json(res, 200, { ultimoSeq, audios: desde < 0 ? [] : sala.audios.filter((a) => a.seq > desde).slice(-8) });
   }
+  if (u.pathname === '/encerrar' && req.method === 'POST') {
+    const b = await lerBody(req);
+    const s = salaValida(b.sala, b.senha, false);
+    if (!s) return json(res, 403, { erro: 'sala/senha inválida' });
+    for (const c of s.clientes) { try { c.socket.end(); } catch(e){} }
+    salas.delete(b.sala);
+    return json(res, 200, { ok: true, encerrada: true });
+  }
   // Sinalização WebRTC por long-polling: quem envia marca "de"
   // (motorista/familia); quem busca pede sinais do outro lado.
   if (u.pathname === '/sinal' && req.method === 'POST') {
@@ -173,6 +187,7 @@ server.on('upgrade', (req, socket) => {
       resto = resto.slice(pos + tam);
       if (opcode === 8) return socket.end();
       if (opcode === 9) { socket.write(Buffer.from([0x8a, 0])); continue; }
+      if (papel === 'motorista') { sala.expira = Date.now() + 24*60*60*1000; sala.ultimaAtividadeMotorista = Date.now(); }
       if (opcode !== 2 || papel !== 'motorista' || !dados.length) continue;
       if (dados[0] === 1) { sala.quadro = dados.slice(1); sala.quadroEm = Date.now(); }
       for (const c of sala.clientes) {

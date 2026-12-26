@@ -36,7 +36,7 @@ function tocarAudio(pacote){
 }
 function conectar(){
  const proto=location.protocol==='https:'?'wss:':'ws:';
- const ws=new WebSocket(proto+'//'+location.host+'/ws?sala='+encodeURIComponent(sala)+'&senha='+encodeURIComponent(senha)+'&papel=familia');
+ const ws=window._ws=new WebSocket(proto+'//'+location.host+'/ws?sala='+encodeURIComponent(sala)+'&senha='+encodeURIComponent(senha)+'&papel=familia');
  ws.binaryType='arraybuffer';
  ws.onopen=()=>estado.textContent='🟢 Conectado — aguardando vídeo…';
  ws.onmessage=(ev)=>{const dados=new Uint8Array(ev.data);if(!dados.length)return;
@@ -47,7 +47,8 @@ function conectar(){
    if(seg>=2){estado.textContent='🟢 Ao vivo — '+(quadros/seg).toFixed(1)+' fps • '+Math.round(bytes*8/seg/1000)+' kbps • áudio nível '+ultimoRms;
     quadros=0;bytes=0;inicio=Date.now();}}
   else if(dados[0]===2)tocarAudio(dados);};
- ws.onclose=()=>{estado.textContent='Reconectando…';setTimeout(conectar,1500);};
+ ws.onclose=()=>{estado.textContent='Reconectando automaticamente… fica ligado enquanto o aplicativo estiver conectado.';setTimeout(conectar,1500);};
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&(!window._ws||window._ws.readyState>1))conectar();});
  ws.onerror=()=>ws.close();
 }
 async function buscarLocalizacao(){try{const r=await fetch('/localizacao?sala='+encodeURIComponent(sala)+'&senha='+encodeURIComponent(senha));
