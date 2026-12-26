@@ -34,7 +34,7 @@ function salaValida(sala, senha, criar) {
   let s = salas.get(sala);
   if (!s && criar && sala && senha) {
     s = { senha, expira: agora + 24 * 60 * 60 * 1000, ultimaAtividadeMotorista: agora,
-          localizacao: null, sinais: [], quadro: null, quadroEm: 0, audios: [], clientes: new Set() };
+          localizacao: null, sinais: [], quadro: null, quadroEm: 0, audios: [], clientes: new Set(), espectadores: new Map() };
     salas.set(sala, s);
   }
   if (!s || s.senha !== senha) return null;
@@ -102,11 +102,23 @@ const server = http.createServer(async (req, res) => {
     req.on('data', (c) => { total += c.length;
       if (total > 200000) req.destroy(); else partes.push(c); });
     req.on('end', () => {
-      sala.audios.push({ seq: Number(u.searchParams.get('seq') || 0),
-        taxa: Number(u.searchParams.get('taxa') || 32000),
-        quando: Date.now(), pcm: Buffer.concat(partes).toString('base64') });
+      const corpo = Buffer.concat(partes);
+      if (u.searchParams.get('formato') === 'adpcm') {
+        // Lote de pacotes fixos de 811 bytes: seq(4) taxa(2) pred(2) idx(1) rms(2) adpcm(800)
+        for (let i = 0; i + 11 <= corpo.length; i += 811) {
+          const p = corpo.slice(i, Math.min(i + 811, corpo.length));
+          if (p.length < 100) break;
+          sala.audios.push({ seq: p.readUInt32BE(0), taxa: p.readUInt16BE(4),
+            rms: p.readUInt16BE(9), formato: 'adpcm', quando: Date.now(),
+            pacote: p.toString('base64') });
+        }
+      } else {
+        sala.audios.push({ seq: Number(u.searchParams.get('seq') || 0),
+          taxa: Number(u.searchParams.get('taxa') || 32000),
+          quando: Date.now(), pcm: corpo.toString('base64') });
+      }
       const corte = Date.now() - 8000;
-      sala.audios = sala.audios.filter((a) => a.quando > corte).slice(-60);
+      sala.audios = sala.audios.filter((a) => a.quando > corte).slice(-120);
       json(res, 200, { ok: true });
     });
     return;
@@ -117,7 +129,24 @@ const server = http.createServer(async (req, res) => {
     if (!sala) return json(res, 403, { erro: 'sala/senha inválida ou expirada' });
     const desde = Number(u.searchParams.get('desde') || 0);
     const ultimoSeq = sala.audios.length ? sala.audios[sala.audios.length-1].seq : 0;
-    return json(res, 200, { ultimoSeq, audios: desde < 0 ? [] : sala.audios.filter((a) => a.seq > desde).slice(-8) });
+    return json(res, 200, { ultimoSeq, audios: desde < 0 ? [] : sala.audios.filter((a) => a.seq > desde).slice(-30) });
+  }
+  if (u.pathname === '/presenca' && req.method === 'POST') {
+    const b = await lerBody(req);
+    const s = salaValida(b.sala, b.senha, false);
+    if (!s) return json(res, 403, { erro: 'sala/senha inválida ou expirada' });
+    const id = String(b.viewer || '').slice(0, 80);
+    if (id) s.espectadores.set(id, Date.now());
+    const corte = Date.now() - 15000;
+    for (const [k, v] of s.espectadores) if (v < corte) s.espectadores.delete(k);
+    return json(res, 200, { assistindo: s.espectadores.size });
+  }
+  if (u.pathname === '/presenca' && req.method === 'GET') {
+    const s = salaValida(u.searchParams.get('sala'), u.searchParams.get('senha'), false);
+    if (!s) return json(res, 403, { erro: 'sala/senha inválida ou expirada' });
+    const corte = Date.now() - 15000;
+    for (const [k, v] of s.espectadores) if (v < corte) s.espectadores.delete(k);
+    return json(res, 200, { assistindo: s.espectadores.size });
   }
   if (u.pathname === '/encerrar' && req.method === 'POST') {
     const b = await lerBody(req);
