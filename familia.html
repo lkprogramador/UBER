@@ -1,16 +1,21 @@
 <!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Família ao vivo — Meu Copiloto</title>
-<style>body{margin:0;background:#000;color:#fff;font-family:system-ui,Arial}header{padding:14px;text-align:center}h1{color:#00e676;font-size:24px;margin:0}#estado{color:#bdbdbd;margin-top:6px}#video{width:100%;background:#111;max-height:78vh;object-fit:contain}#loc{padding:14px;font-size:17px}a{color:#00e676}button{background:#00e676;color:#000;border:0;border-radius:14px;padding:16px 22px;font-size:18px;font-weight:700;width:calc(100% - 28px);margin:0 14px 14px}</style></head>
+<style>body{margin:0;background:#000;color:#fff;font-family:system-ui,Arial}header{padding:12px;text-align:center}h1{color:#00e676;font-size:24px;margin:0}#estado{color:#bdbdbd;margin-top:6px;font-size:15px}#video{display:block;width:100%;background:#111;max-height:62vh;object-fit:contain}#loc{padding:12px 14px;font-size:17px}a{color:#00e676}button{border:0;border-radius:14px;padding:18px 22px;font-size:19px;font-weight:700;width:calc(100% - 28px);margin:12px 14px 6px}#ouvir{background:#424242;color:#fff}#ouvir.ligado{background:#00e676;color:#000}.dica{padding:4px 14px 14px;color:#bdbdbd;font-size:14px;text-align:center}</style></head>
 <body><header><h1>👨‍👩‍👧 Família ao vivo</h1><div id="estado">Conectando…</div></header>
-<img id="video" alt="Vídeo do carro">
-<button id="ouvir">🔊 Ouvir áudio do carro</button>
+<canvas id="video" width="450" height="800"></canvas>
+<button id="ouvir">🔇 Áudio desligado — tocar para ouvir o carro</button>
+<div class="dica">Toque no botão para ligar o áudio. Toque de novo para desligar.<br>Se abrir neste mesmo celular que transmite, pode dar microfonia — o certo é abrir em outro aparelho.</div>
 <div id="loc">Localização: buscando…</div>
-<div style="padding:0 14px 14px;color:#bdbdbd">Vídeo e áudio ao vivo pelo canal rápido, com rua, data e hora na imagem.</div>
+<div style="padding:0 14px 14px;color:#bdbdbd">Vídeo e áudio ao vivo, com rua, data e hora na imagem. Fica ligado enquanto o aplicativo do motorista estiver conectado.</div>
 <script>
 const q=new URLSearchParams(location.search),sala=q.get('sala')||'',senha=q.get('senha')||'';
-const estado=document.getElementById('estado'),locEl=document.getElementById('loc'),video=document.getElementById('video'),botao=document.getElementById('ouvir');
-let quadros=0,bytes=0,inicio=Date.now(),audioCtx=null,proximoAudio=0,ouvindo=false,audios=0,ultimoRms=0;
+const estado=document.getElementById('estado'),locEl=document.getElementById('loc'),canvas=document.getElementById('video'),ctx=canvas.getContext('2d'),botao=document.getElementById('ouvir');
+ctx.fillStyle='#111';ctx.fillRect(0,0,canvas.width,canvas.height);
+ctx.fillStyle='#fff';ctx.font='bold 28px system-ui';ctx.textAlign='center';
+ctx.fillText('Aguardando vídeo…',canvas.width/2,canvas.height/2);
+let recebidos=0,exibidos=0,bytes=0,inicio=Date.now(),audioCtx=null,proximoAudio=0,ouvindo=false,ultimoRms=0;
+let decodificando=false,pendente=null;
 const PASSO=[7,8,9,10,11,12,13,14,16,17,19,21,23,25,28,31,34,37,41,45,50,55,60,66,73,80,88,97,107,118,130,143,157,173,190,209,230,253,279,307,337,371,408,449,494,544,598,658,724,796,876,963,1060,1166,1282,1411,1552,1707,1878,2066,2272,2499,2749,3024,3327,3660,4026,4428,4871,5358,5894,6484,7132,7845,8630,9493,10442,11487,12635,13899,15289,16818,18500,20350,22385,24623,27086,29794,32767];
 const INDICE=[-1,-1,-1,-1,2,4,6,8,-1,-1,-1,-1,2,4,6,8];
 function decodificarAdpcm(dados,pred,idx){const out=new Float32Array(dados.length*2);let n=0;
@@ -19,20 +24,35 @@ function decodificarAdpcm(dados,pred,idx){const out=new Float32Array(dados.lengt
   pred+=(codigo&8)?-delta:delta;pred=Math.max(-32768,Math.min(32767,pred));
   idx=Math.max(0,Math.min(88,idx+INDICE[codigo]));out[n++]=pred/32768;}}
  return out;}
-botao.onclick=async()=>{audioCtx=audioCtx||new(window.AudioContext||window.webkitAudioContext)();
- await audioCtx.resume();ouvindo=true;proximoAudio=audioCtx.currentTime+0.25;
- botao.textContent='🔊 Áudio ligado — aguardando som do carro…';};
+function rotuloBotao(){botao.textContent=ouvindo?'🔊 Áudio ligado — tocar para desligar':'🔇 Áudio desligado — tocar para ouvir o carro';
+ botao.className=ouvindo?'ligado':'';}
+botao.onclick=async()=>{
+ if(ouvindo){ouvindo=false;if(audioCtx)await audioCtx.suspend();rotuloBotao();return;}
+ audioCtx=audioCtx||new(window.AudioContext||window.webkitAudioContext)();
+ await audioCtx.resume();ouvindo=true;proximoAudio=audioCtx.currentTime+0.25;rotuloBotao();};
+rotuloBotao();
 function tocarAudio(pacote){
  const taxa=(pacote[5]<<8)|pacote[6];let pred=(pacote[7]<<8)|pacote[8];if(pred>32767)pred-=65536;
- const idx=pacote[9];ultimoRms=(pacote[10]<<8)|pacote[11];audios++;
+ const idx=pacote[9];ultimoRms=(pacote[10]<<8)|pacote[11];
  if(!ouvindo||!audioCtx)return;
  const amostras=decodificarAdpcm(pacote.slice(12),pred,idx);
  const buf=audioCtx.createBuffer(1,amostras.length,taxa||16000);buf.copyToChannel(amostras,0);
  const fonte=audioCtx.createBufferSource();fonte.buffer=buf;
- const ganho=audioCtx.createGain();ganho.gain.value=2.2;fonte.connect(ganho);ganho.connect(audioCtx.destination);
+ const ganho=audioCtx.createGain();ganho.gain.value=1.1;fonte.connect(ganho);ganho.connect(audioCtx.destination);
  if(proximoAudio<audioCtx.currentTime+0.05||proximoAudio>audioCtx.currentTime+0.8)proximoAudio=audioCtx.currentTime+0.12;
  fonte.start(proximoAudio);proximoAudio+=buf.duration;
- botao.textContent='🔊 Áudio do carro ao vivo — nível '+ultimoRms;
+}
+async function desenhar(jpeg){
+ if(jpeg.length<500||jpeg[0]!==0xFF||jpeg[1]!==0xD8||jpeg[jpeg.length-2]!==0xFF||jpeg[jpeg.length-1]!==0xD9)return;
+ if(decodificando){pendente=jpeg;return;}
+ decodificando=true;
+ try{
+  const bmp=await createImageBitmap(new Blob([jpeg],{type:'image/jpeg'}));
+  if(canvas.width!==bmp.width||canvas.height!==bmp.height){canvas.width=bmp.width;canvas.height=bmp.height;}
+  ctx.drawImage(bmp,0,0);bmp.close();exibidos++;
+ }catch(e){}
+ decodificando=false;
+ if(pendente){const p=pendente;pendente=null;desenhar(p);}
 }
 function conectar(){
  const proto=location.protocol==='https:'?'wss:':'ws:';
@@ -40,17 +60,15 @@ function conectar(){
  ws.binaryType='arraybuffer';
  ws.onopen=()=>estado.textContent='🟢 Conectado — aguardando vídeo…';
  ws.onmessage=(ev)=>{const dados=new Uint8Array(ev.data);if(!dados.length)return;
-  if(dados[0]===1){quadros++;bytes+=dados.length;
-   const url=URL.createObjectURL(new Blob([dados.slice(1)],{type:'image/jpeg'}));
-   const antiga=video.src;video.src=url;if(antiga.startsWith('blob:'))URL.revokeObjectURL(antiga);
+  if(dados[0]===1){recebidos++;bytes+=dados.length;desenhar(dados.slice(1));
    const seg=(Date.now()-inicio)/1000;
-   if(seg>=2){estado.textContent='🟢 Ao vivo — '+(quadros/seg).toFixed(1)+' fps • '+Math.round(bytes*8/seg/1000)+' kbps • áudio nível '+ultimoRms;
-    quadros=0;bytes=0;inicio=Date.now();}}
+   if(seg>=2){estado.textContent='🟢 Ao vivo — '+(recebidos/seg).toFixed(1)+' fps • '+Math.round(bytes*8/seg/1000)+' kbps • quadros exibidos '+exibidos+' • áudio nível '+ultimoRms;
+    recebidos=0;bytes=0;inicio=Date.now();}}
   else if(dados[0]===2)tocarAudio(dados);};
  ws.onclose=()=>{estado.textContent='Reconectando automaticamente… fica ligado enquanto o aplicativo estiver conectado.';setTimeout(conectar,1500);};
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&(!window._ws||window._ws.readyState>1))conectar();});
  ws.onerror=()=>ws.close();
 }
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&(!window._ws||window._ws.readyState>1))conectar();});
 async function buscarLocalizacao(){try{const r=await fetch('/localizacao?sala='+encodeURIComponent(sala)+'&senha='+encodeURIComponent(senha));
  if(r.ok){const j=await r.json();if(j.localizacao){const{lat,lon,quando}=j.localizacao;
  locEl.innerHTML='📍 Localização ('+new Date(quando).toLocaleTimeString('pt-BR')+'): <a target="_blank" href="https://www.google.com/maps?q='+lat+','+lon+'">abrir no mapa</a>';}}}catch(e){}

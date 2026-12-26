@@ -172,6 +172,10 @@ server.on('upgrade', (req, socket) => {
   socket.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ' + aceite + '\r\n\r\n');
   socket.setNoDelay(true);
   const cliente = { socket, papel }; sala.clientes.add(cliente);
+  if (papel === 'familia' && sala.quadro) {
+    const pacote = Buffer.concat([Buffer.from([1]), sala.quadro]);
+    wsEnviar(socket, pacote); // ultimo quadro na hora, sem tela preta esperando
+  }
   let resto = Buffer.alloc(0);
   socket.on('data', (chunk) => {
     resto = Buffer.concat([resto, chunk]);
