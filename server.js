@@ -33,7 +33,7 @@ function salaValida(sala, senha, criar) {
   let s = salas.get(sala);
   if (!s && criar && sala && senha) {
     s = { senha, expira: agora + 2 * 60 * 60 * 1000,
-          localizacao: null, sinais: [] };
+          localizacao: null, sinais: [], quadro: null, quadroEm: 0 };
     salas.set(sala, s);
   }
   if (!s || s.senha !== senha || s.expira < agora) return null;
@@ -64,6 +64,26 @@ const server = http.createServer(async (req, res) => {
       u.searchParams.get('senha'), false);
     if (!s) return json(res, 403, { erro: 'sala/senha inválida ou expirada' });
     return json(res, 200, { localizacao: s.localizacao });
+  }
+  if (u.pathname === '/frame' && req.method === 'POST') {
+    const sala = salaValida(u.searchParams.get('sala'),
+      u.searchParams.get('senha'), true);
+    if (!sala) return json(res, 403, { erro: 'sala/senha inválida ou expirada' });
+    const partes = []; let total = 0;
+    req.on('data', (c) => { total += c.length;
+      if (total > 500000) req.destroy(); else partes.push(c); });
+    req.on('end', () => { sala.quadro = Buffer.concat(partes);
+      sala.quadroEm = Date.now(); json(res, 200, { ok: true }); });
+    return;
+  }
+  if (u.pathname === '/frame' && req.method === 'GET') {
+    const sala = salaValida(u.searchParams.get('sala'),
+      u.searchParams.get('senha'), false);
+    if (!sala) return json(res, 403, { erro: 'sala/senha inválida ou expirada' });
+    if (!sala.quadro) return json(res, 404, { erro: 'aguardando vídeo' });
+    res.writeHead(200, { 'Content-Type': 'image/jpeg',
+      'Cache-Control': 'no-store', 'X-Quadro-Em': String(sala.quadroEm) });
+    return res.end(sala.quadro);
   }
   // Sinalização WebRTC por long-polling: quem envia marca "de"
   // (motorista/familia); quem busca pede sinais do outro lado.

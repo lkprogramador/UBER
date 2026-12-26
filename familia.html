@@ -22,56 +22,32 @@
   <h1>👨‍👩‍👧 Família ao vivo</h1>
   <div id="estado">Conectando…</div>
 </header>
-<video id="video" autoplay playsinline controls></video>
+<img id="video" alt="Vídeo do carro" style="width:100%;background:#111;aspect-ratio:4/3;object-fit:cover">
 <div id="loc">Localização: buscando…</div>
-<button id="ouvir">🔊 Ouvir o áudio do carro</button>
+<div style="padding:0 14px 14px;color:#bdbdbd">Vídeo ao vivo da câmera do carro. Se ficar parado, peça um link novo ao motorista.</div>
 <script>
 const q = new URLSearchParams(location.search);
 const sala = q.get('sala') || '', senha = q.get('senha') || '';
 const estado = document.getElementById('estado');
 const locEl = document.getElementById('loc');
 const video = document.getElementById('video');
-let desde = 0, pc = null;
-
-document.getElementById('ouvir').onclick = () => {
-  video.muted = false; video.play().catch(()=>{});
-};
-async function sinal(dados) {
-  await fetch('/sinal', {method:'POST',
-    headers:{'Content-Type':'application/json'},
-    body: JSON.stringify({sala, senha, de:'familia', dados})});
-}
-async function buscarSinais() {
+async function buscarQuadro() {
   try {
-    const r = await fetch('/sinal?sala='+encodeURIComponent(sala)
-      +'&senha='+encodeURIComponent(senha)+'&para=familia&desde='+desde);
-    if (!r.ok) { estado.textContent = 'Link expirado ou senha errada.'; return; }
-    const j = await r.json(); desde = j.agora;
-    for (const s of j.sinais) await tratar(s.dados);
-  } catch (e) { /* tenta de novo no próximo ciclo */ }
-  setTimeout(buscarSinais, 1500);
-}
-async function tratar(d) {
-  if (!pc) {
-    pc = new RTCPeerConnection({iceServers:[
-      {urls:'stun:stun.l.google.com:19302'}]});
-    pc.ontrack = (e) => {
-      video.srcObject = e.streams[0];
-      estado.textContent = '🟢 Ao vivo';
-    };
-    pc.onicecandidate = (e) => {
-      if (e.candidate) sinal({tipo:'ice', candidato:e.candidate});
-    };
-  }
-  if (d.tipo === 'oferta') {
-    await pc.setRemoteDescription(new RTCSessionDescription(d.sdp));
-    const resp = await pc.createAnswer();
-    await pc.setLocalDescription(resp);
-    await sinal({tipo:'resposta', sdp:resp});
-  } else if (d.tipo === 'ice' && d.candidato) {
-    try { await pc.addIceCandidate(new RTCIceCandidate(d.candidato)); }
-    catch (e) {}
-  }
+    const r = await fetch('/frame?sala='+encodeURIComponent(sala)
+      +'&senha='+encodeURIComponent(senha)+'&t='+Date.now());
+    if (r.ok) {
+      const blob = await r.blob();
+      const antiga = video.src;
+      video.src = URL.createObjectURL(blob);
+      if (antiga.startsWith('blob:')) URL.revokeObjectURL(antiga);
+      estado.textContent = '🟢 Ao vivo — ' + new Date().toLocaleTimeString('pt-BR');
+    } else if (r.status === 403) {
+      estado.textContent = 'Link expirado ou senha errada.';
+    } else {
+      estado.textContent = 'Aguardando o motorista começar o vídeo…';
+    }
+  } catch (e) { estado.textContent = 'Reconectando…'; }
+  setTimeout(buscarQuadro, 400);
 }
 async function buscarLocalizacao() {
   try {
@@ -91,7 +67,7 @@ async function buscarLocalizacao() {
   setTimeout(buscarLocalizacao, 15000);
 }
 if (!sala || !senha) estado.textContent = 'Link incompleto.';
-else { buscarSinais(); buscarLocalizacao(); }
+else { buscarQuadro(); buscarLocalizacao(); }
 </script>
 </body>
 </html>
