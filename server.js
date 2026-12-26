@@ -81,6 +81,7 @@ const server = http.createServer(async (req, res) => {
       u.searchParams.get('senha'), false);
     if (!sala) return json(res, 403, { erro: 'sala/senha inválida ou expirada' });
     if (!sala.quadro) return json(res, 404, { erro: 'aguardando vídeo' });
+    if (Number(u.searchParams.get('desde') || 0) >= sala.quadroEm) { res.writeHead(204, {'Cache-Control':'no-store'}); return res.end(); }
     res.writeHead(200, { 'Content-Type': 'image/jpeg',
       'Cache-Control': 'no-store', 'X-Quadro-Em': String(sala.quadroEm) });
     return res.end(sala.quadro);
@@ -97,7 +98,7 @@ const server = http.createServer(async (req, res) => {
       sala.audios.push({ seq: Number(u.searchParams.get('seq') || 0),
         taxa: Number(u.searchParams.get('taxa') || 32000),
         quando: Date.now(), pcm: Buffer.concat(partes).toString('base64') });
-      const corte = Date.now() - 20000;
+      const corte = Date.now() - 8000;
       sala.audios = sala.audios.filter((a) => a.quando > corte).slice(-60);
       json(res, 200, { ok: true });
     });
@@ -108,7 +109,8 @@ const server = http.createServer(async (req, res) => {
       u.searchParams.get('senha'), false);
     if (!sala) return json(res, 403, { erro: 'sala/senha inválida ou expirada' });
     const desde = Number(u.searchParams.get('desde') || 0);
-    return json(res, 200, { audios: sala.audios.filter((a) => a.seq > desde) });
+    const ultimoSeq = sala.audios.length ? sala.audios[sala.audios.length-1].seq : 0;
+    return json(res, 200, { ultimoSeq, audios: desde < 0 ? [] : sala.audios.filter((a) => a.seq > desde).slice(-8) });
   }
   // Sinalização WebRTC por long-polling: quem envia marca "de"
   // (motorista/familia); quem busca pede sinais do outro lado.
