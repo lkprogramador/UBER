@@ -5,21 +5,19 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Família ao vivo — Meu Copiloto</title>
 <style>
-  body{margin:0;background:#000;color:#fff;font-family:system-ui,Arial,sans-serif}
-  header{padding:14px;text-align:center}
-  h1{color:#00e676;font-size:24px;margin:0}
-  #estado{color:#bdbdbd;margin-top:6px}
-  #palco{position:relative;background:#111}
-  #video,#videoWebrtc{width:100%;background:#111;max-height:78vh;object-fit:contain;display:block}
-  #videoWebrtc{aspect-ratio:16/9}
-  #legenda{position:absolute;left:0;right:0;bottom:0;background:rgba(0,0,0,.72);
+  /* Tela só com: imagem grande, localização, data/hora e botão de áudio. */
+  html,body{height:100%}
+  body{margin:0;background:#000;color:#fff;font-family:system-ui,Arial,sans-serif;overflow:hidden}
+  header,#loc,.texto-extra{display:none}
+  #palco{position:fixed;inset:0;background:#000}
+  #video,#videoWebrtc{width:100%;height:100%;background:#000;object-fit:cover;display:block}
+  #legenda{position:absolute;left:0;right:0;bottom:92px;background:rgba(0,0,0,.72);
     border-top:3px solid #00e676;padding:10px 14px;font-size:19px;font-weight:700;line-height:1.35}
-  #qualidade{font-size:14px;font-weight:400;color:#bdbdbd}
-  #loc{padding:14px;font-size:17px}
+  #qualidade{display:none}
   a{color:#00e676}
-  button{background:#00e676;color:#000;border:0;border-radius:14px;
+  button{position:fixed;left:14px;right:14px;bottom:14px;z-index:2;background:#00e676;color:#000;border:0;border-radius:14px;
     padding:16px 22px;font-size:18px;font-weight:700;width:calc(100% - 28px);
-    margin:14px}
+    margin:0}
 </style>
 <!-- LiveKit JS client oficial, versão fixada (2.26.3, atual em 2026-12-28).
      Se o CDN falhar, a página cai sozinha para o modo imagem (JPEG). -->
@@ -36,9 +34,9 @@
   <div id="legenda">📍 <span id="rua">Rua atual: buscando GPS</span><br>🕐 <span id="relogio">--/--/---- --:--:--</span> <span id="qualidade"></span></div>
 </div>
 <button id="ouvir" style="background:#424242;color:#fff">🔇 Áudio desligado — tocar para ouvir o carro</button>
-<div style="padding:4px 14px 14px;color:#bdbdbd;font-size:14px;text-align:center">Toque no botão para ligar o áudio. Toque de novo para desligar. Se abrir neste mesmo celular que transmite, pode dar microfonia — o certo é abrir em outro aparelho.</div>
+<div class="texto-extra" style="padding:4px 14px 14px;color:#bdbdbd;font-size:14px;text-align:center">Toque no botão para ligar o áudio. Toque de novo para desligar. Se abrir neste mesmo celular que transmite, pode dar microfonia — o certo é abrir em outro aparelho.</div>
 <div id="loc">Localização: buscando…</div>
-<div style="padding:0 14px 14px;color:#bdbdbd">Vídeo e áudio ao vivo do carro, com rua, data e hora. Se ficar parado, peça um link novo ao motorista.</div>
+<div class="texto-extra" style="padding:0 14px 14px;color:#bdbdbd">Vídeo e áudio ao vivo do carro, com rua, data e hora. Se ficar parado, peça um link novo ao motorista.</div>
 <script>
 const q = new URLSearchParams(location.search);
 const sala = q.get('sala') || '', senha = q.get('senha') || '';
