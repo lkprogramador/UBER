@@ -31,7 +31,7 @@
 <div id="palco">
   <video id="videoWebrtc" autoplay playsinline muted style="display:none"></video>
   <img id="video" alt="Vídeo do carro">
-  <div id="legenda">📍 <span id="rua">Rua atual: buscando GPS</span><br>🕐 <span id="relogio">--/--/---- --:--:--</span> <span id="qualidade"></span></div>
+  <div id="legenda">📍 <span id="rua">Rua atual: buscando GPS</span><br>🕐 <span id="relogio">--/--/---- --:--:--</span> <span id="qualidade"></span><br>👁 <span id="assistindoTela">0 assistindo</span> &nbsp;•&nbsp; 🚗 <span id="velocidade">-- km/h</span></div>
 </div>
 <button id="ouvir" style="background:#424242;color:#fff">🔇 Áudio desligado — tocar para ouvir o carro</button>
 <div class="texto-extra" style="padding:4px 14px 14px;color:#bdbdbd;font-size:14px;text-align:center">Toque no botão para ligar o áudio. Toque de novo para desligar. Se abrir neste mesmo celular que transmite, pode dar microfonia — o certo é abrir em outro aparelho.</div>
@@ -60,7 +60,7 @@ async function buscarLocalizacao() {
     if (r.ok) {
       const j = await r.json();
       if (j.localizacao) {
-        const {lat, lon, quando, rua, precisao} = j.localizacao;
+        const {lat, lon, quando, rua, precisao, velocidade} = j.localizacao;
         // Rua de verdade ou coordenadas precisas; nunca "buscando"
         // se ja existe posicao. Posicao velha mostra a idade.
         const idadeSeg = Math.max(0, Math.round((Date.now()-quando)/1000));
@@ -69,6 +69,13 @@ async function buscarLocalizacao() {
              + (precisao ? ' (±' + precisao + 'm)' : ''));
         if (idadeSeg > 30) texto += ' • há ' + idadeSeg + 's';
         ruaAtual = texto; relogio();
+        // Velocidade em tempo real do GPS do carro (m/s -> km/h).
+        // Sem leitura (-1) ou posicao velha: "-- km/h"; parado: 0.
+        const velEl = document.getElementById('velocidade');
+        if (velocidade === undefined || velocidade === null
+            || velocidade < 0 || idadeSeg > 30) velEl.textContent = '-- km/h';
+        else velEl.textContent = (velocidade < 0.5 ? 0
+          : Math.round(velocidade * 3.6)) + ' km/h';
         const hora = new Date(quando).toLocaleTimeString('pt-BR');
         locEl.innerHTML = '📍 Localização ('+hora+'): '
           + '<a target="_blank" href="https://www.google.com/maps?q='
@@ -84,9 +91,10 @@ async function presenca(){
     const r = await fetch('/presenca',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({sala,senha,viewer:viewerId})});
     if(r.ok){const j=await r.json();const n=j.assistindo||0;
-      document.getElementById('assistindo').textContent='👁 '+n+(n===1?' pessoa assistindo agora':' pessoas assistindo agora');}
+      document.getElementById('assistindo').textContent='👁 '+n+(n===1?' pessoa assistindo agora':' pessoas assistindo agora');
+      document.getElementById('assistindoTela').textContent=n+(n===1?' assistindo':' assistindo');}
   }catch(e){}
-  setTimeout(presenca,5000);
+  setTimeout(presenca,3000);
 }
 
 // ---------- fallback JPEG + áudio ADPCM (código antigo, intacto) ----------

@@ -179,7 +179,11 @@ const server = http.createServer(async (req, res) => {
     s.localizacao = { lat, lon,
       quando: Number(b.quando) || Date.now(),
       precisao: Math.max(0, Math.round(Number(b.precisao) || 0)),
-      velocidade: Math.max(0, Number(b.velocidade) || 0),
+      // -1 = GPS sem leitura de velocidade (pagina mostra --);
+      // teto de 70 m/s (252 km/h) contra valor absurdo.
+      velocidade: (b.velocidade === undefined || b.velocidade === null
+        || Number(b.velocidade) < 0) ? -1
+        : Math.min(70, Number(b.velocidade) || 0),
       rua: String(b.rua || '').slice(0, 160) };
     return json(res, 200, { ok: true });
   }
