@@ -172,7 +172,15 @@ const server = http.createServer(async (req, res) => {
     const b = await lerBody(req);
     const s = salaValida(b.sala, b.senha, true);
     if (!s) return json(res, 403, { erro: 'sala/senha inválida ou expirada' });
-    s.localizacao = { lat: b.lat, lon: b.lon, quando: b.quando || Date.now(), rua: String(b.rua || '').slice(0, 160) };
+    const lat = Number(b.lat), lon = Number(b.lon);
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)
+        || Math.abs(lat) > 90 || Math.abs(lon) > 180)
+      return json(res, 400, { erro: 'coordenada invalida' });
+    s.localizacao = { lat, lon,
+      quando: Number(b.quando) || Date.now(),
+      precisao: Math.max(0, Math.round(Number(b.precisao) || 0)),
+      velocidade: Math.max(0, Number(b.velocidade) || 0),
+      rua: String(b.rua || '').slice(0, 160) };
     return json(res, 200, { ok: true });
   }
   if (u.pathname === '/localizacao' && req.method === 'GET') {
