@@ -201,14 +201,23 @@ async function tentarLiveKit(){
 }
 async function conectarLiveKit(url, token){
   const LK = window.LivekitClient;
-  const novaRoom = new LK.Room({ adaptiveStream: true, dynacast: true });
+  // v4.4.20: adaptiveStream/dynacast DESLIGADOS. Com adaptiveStream,
+  // o <video> nascendo escondido (display:none) podia pausar a
+  // assinatura do video e a familia ouvia so o audio.
+  const novaRoom = new LK.Room({ adaptiveStream: false, dynacast: false });
   room = novaRoom;
-  novaRoom.on(LK.RoomEvent.TrackSubscribed, (track) => {
+  novaRoom.on(LK.RoomEvent.TrackPublished, (pub) => {
+    try { pub.setSubscribed(true); } catch (e) {}
+  });
+  novaRoom.on(LK.RoomEvent.TrackSubscribed, (track, pub) => {
     if (track.kind === 'video') {
       clearTimeout(timerSemVideo);
+      // Mostra o <video> ANTES de anexar (nunca anexar escondido).
+      video.style.display = 'none'; videoWebrtc.style.display = 'block';
+      try { if (pub) { pub.setSubscribed(true);
+        if (pub.setVideoQuality && LK.VideoQuality) pub.setVideoQuality(LK.VideoQuality.HIGH); } } catch (e) {}
       track.attach(videoWebrtc);
       pararJpeg(); modo = 'webrtc'; tentativasLK = 0;
-      video.style.display = 'none'; videoWebrtc.style.display = 'block';
       aplicarAudioWebrtc();
       videoWebrtc.play().catch(()=>{});
       estado.textContent = '🟢 Ao vivo — vídeo contínuo (WebRTC)';
