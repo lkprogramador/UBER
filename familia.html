@@ -9,52 +9,52 @@
   header{padding:14px;text-align:center}
   h1{color:#00e676;font-size:24px;margin:0}
   #estado{color:#bdbdbd;margin-top:6px}
-  video{width:100%;background:#111;aspect-ratio:16/9;object-fit:cover}
+  #palco{position:relative;background:#111}
+  #video,#videoWebrtc{width:100%;background:#111;max-height:78vh;object-fit:contain;display:block}
+  #videoWebrtc{aspect-ratio:16/9}
+  #legenda{position:absolute;left:0;right:0;bottom:0;background:rgba(0,0,0,.72);
+    border-top:3px solid #00e676;padding:10px 14px;font-size:19px;font-weight:700;line-height:1.35}
+  #qualidade{font-size:14px;font-weight:400;color:#bdbdbd}
   #loc{padding:14px;font-size:17px}
   a{color:#00e676}
   button{background:#00e676;color:#000;border:0;border-radius:14px;
     padding:16px 22px;font-size:18px;font-weight:700;width:calc(100% - 28px);
-    margin:0 14px 14px}
+    margin:14px}
 </style>
+<!-- LiveKit JS client oficial, versão fixada (2.26.3, atual em 2026-12-28).
+     Se o CDN falhar, a página cai sozinha para o modo imagem (JPEG). -->
+<script src="https://cdn.jsdelivr.net/npm/livekit-client@2.26.3/dist/livekit-client.umd.min.js"></script>
 </head>
 <body>
 <header>
   <h1>👨‍👩‍👧 Família ao vivo</h1>
   <div id="estado">Conectando…</div><div id="assistindo" style="font-size:19px;font-weight:700;margin-top:6px">👁 0 pessoas assistindo agora</div>
 </header>
-<img id="video" alt="Vídeo do carro" style="width:100%;background:#111;max-height:78vh;object-fit:contain">
-<div id="legenda" style="background:#111;border-top:3px solid #00e676;padding:12px 14px;font-size:19px;font-weight:700;line-height:1.35">📍 <span id="rua">Rua atual: buscando GPS</span><br>🕐 <span id="relogio">--/--/---- --:--:--</span></div>
+<div id="palco">
+  <video id="videoWebrtc" autoplay playsinline muted style="display:none"></video>
+  <img id="video" alt="Vídeo do carro">
+  <div id="legenda">📍 <span id="rua">Rua atual: buscando GPS</span><br>🕐 <span id="relogio">--/--/---- --:--:--</span> <span id="qualidade"></span></div>
+</div>
 <button id="ouvir" style="background:#424242;color:#fff">🔇 Áudio desligado — tocar para ouvir o carro</button>
 <div style="padding:4px 14px 14px;color:#bdbdbd;font-size:14px;text-align:center">Toque no botão para ligar o áudio. Toque de novo para desligar. Se abrir neste mesmo celular que transmite, pode dar microfonia — o certo é abrir em outro aparelho.</div>
 <div id="loc">Localização: buscando…</div>
-<div style="padding:0 14px 14px;color:#bdbdbd">Vídeo e áudio ao vivo do carro, com rua, data e hora gravados na imagem. Se ficar parado, peça um link novo ao motorista.</div>
+<div style="padding:0 14px 14px;color:#bdbdbd">Vídeo e áudio ao vivo do carro, com rua, data e hora. Se ficar parado, peça um link novo ao motorista.</div>
 <script>
 const q = new URLSearchParams(location.search);
 const sala = q.get('sala') || '', senha = q.get('senha') || '';
 const estado = document.getElementById('estado');
 const locEl = document.getElementById('loc');
-const video = document.getElementById('video');
-async function buscarQuadro() {
-  try {
-    const r = await fetch('/frame?sala='+encodeURIComponent(sala)
-      +'&senha='+encodeURIComponent(senha)+'&desde='+ultimoQuadroEm);
-    if (r.status === 204) { estado.textContent = '🟢 Ao vivo — ' + new Date().toLocaleTimeString('pt-BR'); }
-    else if (r.ok) {
-      ultimoQuadroEm = Number(r.headers.get('X-Quadro-Em') || Date.now());
-      const blob = await r.blob(); recebidos++; bytesJanela+=blob.size;
-      const antiga = video.src;
-      video.src = URL.createObjectURL(blob);
-      if (antiga.startsWith('blob:')) URL.revokeObjectURL(antiga);
-      const seg=(Date.now()-inicioJanela)/1000;
-      if(seg>=2&&recebidos>0){estado.textContent='🟢 Ao vivo — '+(recebidos/seg).toFixed(1)+' fps • '+Math.round(bytesJanela*8/seg/1000)+' kbps • quadros exibidos '+exibidos+' • áudio nível '+ultimoRms;recebidos=0;bytesJanela=0;inicioJanela=Date.now();}
-    } else if (r.status === 403) {
-      estado.textContent = 'Link expirado ou senha errada.';
-    } else {
-      estado.textContent = 'Aguardando o motorista começar o vídeo…';
-    }
-  } catch (e) { estado.textContent = 'Reconectando…'; }
-  setTimeout(buscarQuadro, 110);
-}
+const video = document.getElementById('video');           // <img> do modo JPEG (fallback)
+const videoWebrtc = document.getElementById('videoWebrtc'); // <video> WebRTC/LiveKit
+const qualidadeEl = document.getElementById('qualidade');
+// modo: 'iniciando' | 'webrtc' | 'jpeg'. O JPEG é o comportamento
+// antigo e continua inteiro como fallback automático.
+let modo = 'iniciando', jpegAtivo = false, ouvindo = false;
+
+// ---------- localização / relógio / presença (iguais ao modo antigo) ----------
+let ruaAtual = 'Rua atual: buscando GPS';
+function relogio(){document.getElementById('relogio').textContent=new Date().toLocaleString('pt-BR');document.getElementById('rua').textContent=ruaAtual;}
+setInterval(relogio,1000);relogio();
 async function buscarLocalizacao() {
   try {
     const r = await fetch('/localizacao?sala='+encodeURIComponent(sala)
@@ -73,12 +73,43 @@ async function buscarLocalizacao() {
   } catch (e) {}
   setTimeout(buscarLocalizacao, 10000);
 }
+const viewerId = Math.random().toString(36).slice(2) + Date.now().toString(36);
+async function presenca(){
+  try{
+    const r = await fetch('/presenca',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({sala,senha,viewer:viewerId})});
+    if(r.ok){const j=await r.json();const n=j.assistindo||0;
+      document.getElementById('assistindo').textContent='👁 '+n+(n===1?' pessoa assistindo agora':' pessoas assistindo agora');}
+  }catch(e){}
+  setTimeout(presenca,5000);
+}
 
-let ruaAtual='Rua atual: buscando GPS';
-function relogio(){document.getElementById('relogio').textContent=new Date().toLocaleString('pt-BR');document.getElementById('rua').textContent=ruaAtual;}
-setInterval(relogio,1000);relogio();
-let audioCtx = null, proximoAudio = 0, ultimoSeqAudio = -1, ouvindo = false, ultimoQuadroEm = 0, exibidos=0, recebidos=0, bytesJanela=0, inicioJanela=Date.now(), ultimoRms=0;
+// ---------- fallback JPEG + áudio ADPCM (código antigo, intacto) ----------
+let audioCtx = null, proximoAudio = 0, ultimoSeqAudio = -1, ultimoQuadroEm = 0, exibidos=0, recebidos=0, bytesJanela=0, inicioJanela=Date.now(), ultimoRms=0;
 video.onload=()=>{exibidos++;};
+async function buscarQuadro() {
+  if (!jpegAtivo) return;
+  try {
+    const r = await fetch('/frame?sala='+encodeURIComponent(sala)
+      +'&senha='+encodeURIComponent(senha)+'&desde='+ultimoQuadroEm);
+    if (!jpegAtivo) return;
+    if (r.status === 204) { estado.textContent = '🟢 Ao vivo — ' + new Date().toLocaleTimeString('pt-BR'); }
+    else if (r.ok) {
+      ultimoQuadroEm = Number(r.headers.get('X-Quadro-Em') || Date.now());
+      const blob = await r.blob(); recebidos++; bytesJanela+=blob.size;
+      const antiga = video.src;
+      video.src = URL.createObjectURL(blob);
+      if (antiga.startsWith('blob:')) URL.revokeObjectURL(antiga);
+      const seg=(Date.now()-inicioJanela)/1000;
+      if(seg>=2&&recebidos>0){estado.textContent='🟢 Ao vivo — '+(recebidos/seg).toFixed(1)+' fps • '+Math.round(bytesJanela*8/seg/1000)+' kbps • quadros exibidos '+exibidos+' • áudio nível '+ultimoRms;recebidos=0;bytesJanela=0;inicioJanela=Date.now();}
+    } else if (r.status === 403) {
+      estado.textContent = 'Link expirado ou senha errada.';
+    } else {
+      estado.textContent = 'Aguardando o motorista começar o vídeo…';
+    }
+  } catch (e) { if (jpegAtivo) estado.textContent = 'Reconectando…'; }
+  if (jpegAtivo) setTimeout(buscarQuadro, 110);
+}
 const PASSO=[7,8,9,10,11,12,13,14,16,17,19,21,23,25,28,31,34,37,41,45,50,55,60,66,73,80,88,97,107,118,130,143,157,173,190,209,230,253,279,307,337,371,408,449,494,544,598,658,724,796,876,963,1060,1166,1282,1411,1552,1707,1878,2066,2272,2499,2749,3024,3327,3660,4026,4428,4871,5358,5894,6484,7132,7845,8630,9493,10442,11487,12635,13899,15289,16818,18500,20350,22385,24623,27086,29794,32767];
 const INDICE=[-1,-1,-1,-1,2,4,6,8,-1,-1,-1,-1,2,4,6,8];
 function decodificarAdpcm(dados,pred,idx){const out=new Float32Array(dados.length*2);let n=0;
@@ -87,16 +118,8 @@ function decodificarAdpcm(dados,pred,idx){const out=new Float32Array(dados.lengt
   pred+=(codigo&8)?-delta:delta;pred=Math.max(-32768,Math.min(32767,pred));
   idx=Math.max(0,Math.min(88,idx+INDICE[codigo]));out[n++]=pred/32768;}}
  return out;}
-const botao=document.getElementById('ouvir');
-function rotuloBotao(){botao.textContent=ouvindo?'🔊 Áudio ligado — tocar para desligar':'🔇 Áudio desligado — tocar para ouvir o carro';
- botao.style.background=ouvindo?'#00e676':'#424242';botao.style.color=ouvindo?'#000':'#fff';}
-botao.onclick=async()=>{
- if(ouvindo){ouvindo=false;if(audioCtx)await audioCtx.suspend();rotuloBotao();return;}
- audioCtx=audioCtx||new(window.AudioContext||window.webkitAudioContext)();
- await audioCtx.resume();ouvindo=true;ultimoSeqAudio=-1;proximoAudio=audioCtx.currentTime+0.25;rotuloBotao();buscarAudio();};
-rotuloBotao();
 async function buscarAudio(){
- if(!ouvindo)return;
+ if(!ouvindo || modo==='webrtc')return;
  try{
   const r=await fetch('/audio?sala='+encodeURIComponent(sala)+'&senha='+encodeURIComponent(senha)+'&desde='+ultimoSeqAudio);
   if(r.ok){const j=await r.json();
@@ -115,20 +138,150 @@ async function buscarAudio(){
     fonte.start(proximoAudio);proximoAudio+=buf.duration;
    }}}
  catch(e){}
- setTimeout(buscarAudio,200);
+ if(ouvindo && modo!=='webrtc') setTimeout(buscarAudio,200);
 }
-const viewerId = Math.random().toString(36).slice(2) + Date.now().toString(36);
-async function presenca(){
-  try{
-    const r = await fetch('/presenca',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({sala,senha,viewer:viewerId})});
-    if(r.ok){const j=await r.json();const n=j.assistindo||0;
-      document.getElementById('assistindo').textContent='👁 '+n+(n===1?' pessoa assistindo agora':' pessoas assistindo agora');}
-  }catch(e){}
-  setTimeout(presenca,5000);
+function iniciarJpeg(){
+  if (modo === 'webrtc') return;
+  const jaEstava = jpegAtivo;
+  modo = 'jpeg'; jpegAtivo = true;
+  video.style.display = 'block'; videoWebrtc.style.display = 'none';
+  qualidadeEl.textContent = '• modo imagem';
+  if (!jaEstava) { buscarQuadro(); if (ouvindo) buscarAudio(); }
 }
+function pararJpeg(){ jpegAtivo = false; }
+
+// ---------- WebRTC via LiveKit ----------
+let room = null, conectandoLK = false, tentativasLK = 0;
+let timerRetryLK = null, timerSemVideo = null, qualidadeLK = '';
+const audiosWebrtc = [];
+function agendarRetryLK(ms){
+  clearTimeout(timerRetryLK);
+  timerRetryLK = setTimeout(()=>{ if (modo !== 'webrtc') tentarLiveKit(); }, ms);
+}
+function aplicarAudioWebrtc(){
+  videoWebrtc.muted = !ouvindo;
+  for (const el of audiosWebrtc) el.muted = !ouvindo;
+}
+async function pedirToken(){
+  const ctrl = new AbortController();
+  const t = setTimeout(()=>ctrl.abort(), 15000);
+  try {
+    return await fetch('/livekit-token', { method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({sala, senha, papel:'familia'}),
+      signal: ctrl.signal });
+  } finally { clearTimeout(t); }
+}
+async function tentarLiveKit(){
+  if (conectandoLK || modo === 'webrtc' || !sala || !senha) return;
+  if (!window.LivekitClient) { // CDN não carregou
+    iniciarJpeg(); agendarRetryLK(60000); return;
+  }
+  conectandoLK = true;
+  try {
+    const r = await pedirToken();
+    if (r.status === 503) { // LiveKit não configurado no servidor
+      iniciarJpeg(); agendarRetryLK(60000); return;
+    }
+    if (!r.ok) { // 403: sala ainda não criada pelo motorista, ou senha errada
+      tentativasLK++;
+      if (tentativasLK < 3 && modo !== 'jpeg') {
+        estado.textContent = 'Aguardando o motorista começar o vídeo…';
+        agendarRetryLK(5000);
+      } else { iniciarJpeg(); agendarRetryLK(30000); }
+      return;
+    }
+    const j = await r.json();
+    await conectarLiveKit(j.url, j.token);
+  } catch (e) {
+    tentativasLK++;
+    iniciarJpeg();
+    agendarRetryLK(Math.min(30000, 3000 * tentativasLK));
+  } finally { conectandoLK = false; }
+}
+async function conectarLiveKit(url, token){
+  const LK = window.LivekitClient;
+  const novaRoom = new LK.Room({ adaptiveStream: true, dynacast: true });
+  room = novaRoom;
+  novaRoom.on(LK.RoomEvent.TrackSubscribed, (track) => {
+    if (track.kind === 'video') {
+      clearTimeout(timerSemVideo);
+      track.attach(videoWebrtc);
+      pararJpeg(); modo = 'webrtc'; tentativasLK = 0;
+      video.style.display = 'none'; videoWebrtc.style.display = 'block';
+      aplicarAudioWebrtc();
+      videoWebrtc.play().catch(()=>{});
+      estado.textContent = '🟢 Ao vivo — vídeo contínuo (WebRTC)';
+    } else if (track.kind === 'audio') {
+      const el = track.attach();
+      el.style.display = 'none'; el.muted = !ouvindo;
+      document.body.appendChild(el); audiosWebrtc.push(el);
+      if (ouvindo) novaRoom.startAudio().catch(()=>{});
+    }
+  });
+  novaRoom.on(LK.RoomEvent.TrackUnsubscribed, (track) => { track.detach(); });
+  novaRoom.on(LK.RoomEvent.ParticipantDisconnected, () => {
+    if (modo === 'webrtc') {
+      estado.textContent = 'Motorista saiu — aguardando voltar…';
+      clearTimeout(timerSemVideo);
+      timerSemVideo = setTimeout(()=>{ modo='iniciando'; iniciarJpeg(); }, 8000);
+    }
+  });
+  novaRoom.on(LK.RoomEvent.Reconnecting, () => {
+    estado.textContent = 'Reconectando o vídeo…';
+  });
+  novaRoom.on(LK.RoomEvent.Reconnected, () => {
+    if (modo === 'webrtc') estado.textContent = '🟢 Ao vivo — vídeo contínuo (WebRTC)';
+  });
+  novaRoom.on(LK.RoomEvent.ConnectionQualityChanged, (quality, participant) => {
+    if (participant && participant !== novaRoom.localParticipant) return;
+    qualidadeLK = {excellent:'excelente', good:'boa', poor:'fraca', lost:'perdida'}[quality] || '';
+  });
+  novaRoom.on(LK.RoomEvent.Disconnected, () => {
+    if (room === novaRoom) room = null;
+    for (const el of audiosWebrtc.splice(0)) el.remove();
+    if (modo === 'webrtc') modo = 'iniciando';
+    iniciarJpeg();               // fallback imediato…
+    agendarRetryLK(5000);        // …e tenta voltar ao WebRTC com token novo
+  });
+  await Promise.race([
+    novaRoom.connect(url, token),
+    new Promise((_, rejeita)=>setTimeout(()=>rejeita(new Error('timeout')), 15000)),
+  ]).catch((e)=>{ try { novaRoom.disconnect(); } catch(_){} throw e; });
+  // Conectou, mas o motorista pode ainda não estar publicando (ou estar
+  // no app antigo, só JPEG): se nenhum vídeo chegar, mostra o JPEG em
+  // paralelo e troca sozinho quando a trilha WebRTC aparecer.
+  if (modo !== 'webrtc') {
+    estado.textContent = 'Aguardando o vídeo do motorista…';
+    clearTimeout(timerSemVideo);
+    timerSemVideo = setTimeout(()=>{ if (modo !== 'webrtc') iniciarJpeg(); }, 12000);
+  }
+}
+setInterval(()=>{ // indicador de resolução/qualidade do WebRTC
+  if (modo === 'webrtc' && videoWebrtc.videoWidth) {
+    qualidadeEl.textContent = '• WebRTC ' + videoWebrtc.videoWidth + '×' + videoWebrtc.videoHeight
+      + (qualidadeLK ? ' • conexão ' + qualidadeLK : '');
+  }
+}, 2000);
+
+// ---------- botão de áudio (serve para os dois modos) ----------
+const botao=document.getElementById('ouvir');
+function rotuloBotao(){botao.textContent=ouvindo?'🔊 Áudio ligado — tocar para desligar':'🔇 Áudio desligado — tocar para ouvir o carro';
+ botao.style.background=ouvindo?'#00e676':'#424242';botao.style.color=ouvindo?'#000':'#fff';}
+botao.onclick=async()=>{
+ if(ouvindo){ouvindo=false;aplicarAudioWebrtc();
+   if(audioCtx)await audioCtx.suspend();rotuloBotao();return;}
+ ouvindo=true;rotuloBotao();
+ if(room){ try{ await room.startAudio(); }catch(e){} aplicarAudioWebrtc(); }
+ if(modo!=='webrtc'){
+   audioCtx=audioCtx||new(window.AudioContext||window.webkitAudioContext)();
+   await audioCtx.resume();ultimoSeqAudio=-1;
+   proximoAudio=audioCtx.currentTime+0.25;buscarAudio();
+ }};
+rotuloBotao();
+
 if (!sala || !senha) estado.textContent = 'Link incompleto.';
-else { buscarQuadro(); buscarLocalizacao(); presenca(); }
+else { tentarLiveKit(); buscarLocalizacao(); presenca(); }
 </script>
 </body>
 </html>

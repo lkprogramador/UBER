@@ -51,6 +51,82 @@ setInterval(() => {
   }
 }, 60000);
 
+// ---- LiveKit (WebRTC) -------------------------------------------------
+// O segredo (LIVEKIT_API_SECRET) vive SÓ no ambiente do servidor
+// (Render > Environment). Nunca vai para o app, para a página da
+// família nem para logs. Sem as três variáveis, /livekit-token
+// responde 503 e app/página caem para o fallback JPEG atual.
+const TOKEN_TTL_SEG = 2 * 60 * 60; // 2h para motorista e família
+const tokenTentativas = new Map(); // "ip|sala" -> [timestamps ms]
+const TOKEN_LIMITE = 30;           // pedidos por minuto por IP+sala
+
+function livekitConfig() {
+  const url = process.env.LIVEKIT_URL || '';
+  const apiKey = process.env.LIVEKIT_API_KEY || '';
+  const apiSecret = process.env.LIVEKIT_API_SECRET || '';
+  if (!url || !apiKey || !apiSecret) return null;
+  return { url, apiKey, apiSecret };
+}
+function base64url(dados) {
+  return Buffer.from(dados).toString('base64')
+    .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+// JWT HS256 no formato que o LiveKit espera, só com crypto nativo:
+// iss = API key, sub = identidade, video = grants da sala.
+function assinarTokenLiveKit(cfg, identidade, nome, salaLiveKit, motorista) {
+  const agora = Math.floor(Date.now() / 1000);
+  const cabecalho = base64url(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
+  const corpo = base64url(JSON.stringify({
+    iss: cfg.apiKey,
+    sub: identidade,
+    name: nome,
+    jti: identidade + '-' + crypto.randomBytes(6).toString('hex'),
+    nbf: agora - 10,
+    iat: agora,
+    exp: agora + TOKEN_TTL_SEG,
+    video: {
+      roomJoin: true,
+      room: salaLiveKit,
+      canPublish: motorista,
+      canSubscribe: true,
+      canPublishData: motorista,
+    },
+  }));
+  const assinatura = crypto.createHmac('sha256', cfg.apiSecret)
+    .update(cabecalho + '.' + corpo).digest();
+  return cabecalho + '.' + corpo + '.' + base64url(assinatura);
+}
+// Nome da sala no LiveKit: estável para a mesma sala do link fixo,
+// mas não óbvio nem derivável sem o segredo do servidor.
+function salaLiveKitDe(cfg, sala) {
+  const h = crypto.createHmac('sha256', cfg.apiSecret)
+    .update('copiloto:' + sala).digest('hex').slice(0, 24);
+  return 'copiloto-' + h;
+}
+function ipDoPedido(req) {
+  // Atrás do Render o IP real vem em X-Forwarded-For (primeiro da lista).
+  const fwd = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+  return fwd || req.socket.remoteAddress || 'desconhecido';
+}
+function tokenRateLimitOk(req, sala) {
+  const chave = ipDoPedido(req) + '|' + sala;
+  const agora = Date.now();
+  const recentes = (tokenTentativas.get(chave) || [])
+    .filter((t) => agora - t < 60000);
+  if (recentes.length >= TOKEN_LIMITE) {
+    tokenTentativas.set(chave, recentes);
+    return false;
+  }
+  recentes.push(agora);
+  tokenTentativas.set(chave, recentes);
+  if (tokenTentativas.size > 5000) { // poda simples p/ não crescer sem fim
+    for (const [k, v] of tokenTentativas) {
+      if (!v.length || agora - v[v.length - 1] >= 60000) tokenTentativas.delete(k);
+    }
+  }
+  return true;
+}
+
 const server = http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://x');
   if (req.method === 'OPTIONS') return json(res, 200, {});
@@ -58,6 +134,39 @@ const server = http.createServer(async (req, res) => {
     const html = fs.readFileSync(path.join(__dirname, 'familia.html'));
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
     return res.end(html);
+  }
+  // Token LiveKit: motorista (publica câmera+áudio, pode criar a sala
+  // como nos outros endpoints) ou família (só assiste, sala precisa
+  // já existir). Mesma sala/senha do link fixo familia.html?sala=&senha=.
+  if (u.pathname === '/livekit-token' && req.method === 'POST') {
+    const b = await lerBody(req);
+    const sala = typeof b.sala === 'string' ? b.sala.slice(0, 80) : '';
+    const senha = typeof b.senha === 'string' ? b.senha.slice(0, 80) : '';
+    const papel = b.papel;
+    if (!sala || !senha || (papel !== 'motorista' && papel !== 'familia')) {
+      return json(res, 400, { erro: 'pedido_invalido' });
+    }
+    if (!tokenRateLimitOk(req, sala)) {
+      res.setHeader('Retry-After', '60');
+      return json(res, 429, { erro: 'muitas_tentativas' });
+    }
+    const cfg = livekitConfig();
+    if (!cfg) return json(res, 503, { erro: 'livekit_nao_configurado' });
+    const motorista = papel === 'motorista';
+    const s = salaValida(sala, senha, motorista);
+    if (!s) return json(res, 403, { erro: 'sala_ou_senha_invalida' });
+    const identidade = motorista
+      ? 'motorista'
+      : 'familia-' + crypto.randomBytes(6).toString('hex');
+    const nome = String(b.nome || (motorista ? 'Motorista' : 'Família'))
+      .slice(0, 40);
+    const room = salaLiveKitDe(cfg, sala);
+    const token = assinarTokenLiveKit(cfg, identidade, nome, room, motorista);
+    res.setHeader('Cache-Control', 'no-store');
+    return json(res, 200, {
+      ok: true, url: cfg.url, token, room, identity: identidade,
+      expiresIn: TOKEN_TTL_SEG,
+    });
   }
   if (u.pathname === '/localizacao' && req.method === 'POST') {
     const b = await lerBody(req);
@@ -234,4 +343,4 @@ server.on('upgrade', (req, socket) => {
   socket.on('close', sair); socket.on('error', sair);
 });
 
-server.listen(PORT, () => console.log('Família ao vivo na porta ' + PORT));
+server.listen(PORT, () => console.log('Família ao vivo na porta ' + server.address().port));
