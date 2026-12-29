@@ -33,6 +33,11 @@
   <img id="video" alt="Vídeo do carro">
   <div id="legenda">📍 <span id="rua">Rua atual: buscando GPS</span><br>🕐 <span id="relogio">--/--/---- --:--:--</span> <span id="qualidade"></span><br>👁 <span id="assistindoTela">0 assistindo</span> &nbsp;•&nbsp; 🚗 <span id="velocidade">-- km/h</span></div>
 </div>
+<div id="revogado" style="display:none;position:fixed;inset:0;z-index:5;background:#000;color:#fff;text-align:center;padding:20vh 24px 0">
+  <div style="font-size:64px">🚫</div>
+  <div style="font-size:26px;font-weight:700;margin:16px 0">Este link foi revogado</div>
+  <div style="font-size:18px;color:#bdbdbd;line-height:1.5">O motorista revogou este link e ele não funciona mais.<br>Peça o link novo ao motorista.</div>
+</div>
 <button id="ouvir" style="background:#424242;color:#fff">🔇 Áudio desligado — tocar para ouvir o carro</button>
 <div class="texto-extra" style="padding:4px 14px 14px;color:#bdbdbd;font-size:14px;text-align:center">Toque no botão para ligar o áudio. Toque de novo para desligar. Se abrir neste mesmo celular que transmite, pode dar microfonia — o certo é abrir em outro aparelho.</div>
 <div id="loc">Localização: buscando…</div>
@@ -48,15 +53,37 @@ const qualidadeEl = document.getElementById('qualidade');
 // modo: 'iniciando' | 'webrtc' | 'jpeg'. O JPEG é o comportamento
 // antigo e continua inteiro como fallback automático.
 let modo = 'iniciando', jpegAtivo = false, ouvindo = false;
+let linkRevogado = false;
+// v4.4.26: link revogado pelo motorista = para tudo e avisa claro,
+// sem ficar tentando para sempre.
+function mostrarRevogado(){
+  if (linkRevogado) return;
+  linkRevogado = true; jpegAtivo = false; ouvindo = false;
+  clearTimeout(timerRetryLK); clearTimeout(timerSemVideo);
+  try { if (room) room.disconnect(); } catch(e){}
+  try { videoWebrtc.pause(); videoWebrtc.removeAttribute('src'); } catch(e){}
+  document.getElementById('revogado').style.display = 'block';
+  document.getElementById('ouvir').style.display = 'none';
+  estado.textContent = 'Link revogado pelo motorista.';
+}
+async function erroRevogado(r){
+  if (r.status !== 403) return false;
+  try { const j = await r.clone().json();
+    if (j && j.erro === 'link_revogado') { mostrarRevogado(); return true; }
+  } catch(e){}
+  return false;
+}
 
 // ---------- localização / relógio / presença (iguais ao modo antigo) ----------
 let ruaAtual = 'Rua atual: buscando GPS';
 function relogio(){document.getElementById('relogio').textContent=new Date().toLocaleString('pt-BR');document.getElementById('rua').textContent=ruaAtual;}
 setInterval(relogio,1000);relogio();
 async function buscarLocalizacao() {
+  if (linkRevogado) return;
   try {
     const r = await fetch('/localizacao?sala='+encodeURIComponent(sala)
       +'&senha='+encodeURIComponent(senha));
+    if (await erroRevogado(r)) return;
     if (r.ok) {
       const j = await r.json();
       if (j.localizacao) {
@@ -83,25 +110,27 @@ async function buscarLocalizacao() {
       }
     }
   } catch (e) {}
-  setTimeout(buscarLocalizacao, 3000);
+  if (!linkRevogado) setTimeout(buscarLocalizacao, 3000);
 }
 const viewerId = Math.random().toString(36).slice(2) + Date.now().toString(36);
 async function presenca(){
+  if (linkRevogado) return;
   try{
     const r = await fetch('/presenca',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({sala,senha,viewer:viewerId})});
+    if (await erroRevogado(r)) return;
     if(r.ok){const j=await r.json();const n=j.assistindo||0;
       document.getElementById('assistindo').textContent='👁 '+n+(n===1?' pessoa assistindo agora':' pessoas assistindo agora');
       document.getElementById('assistindoTela').textContent=n+(n===1?' assistindo':' assistindo');}
   }catch(e){}
-  setTimeout(presenca,3000);
+  if (!linkRevogado) setTimeout(presenca,3000);
 }
 
 // ---------- fallback JPEG + áudio ADPCM (código antigo, intacto) ----------
 let audioCtx = null, proximoAudio = 0, ultimoSeqAudio = -1, ultimoQuadroEm = 0, exibidos=0, recebidos=0, bytesJanela=0, inicioJanela=Date.now(), ultimoRms=0;
 video.onload=()=>{exibidos++;};
 async function buscarQuadro() {
-  if (!jpegAtivo) return;
+  if (!jpegAtivo || linkRevogado) return;
   try {
     const r = await fetch('/frame?sala='+encodeURIComponent(sala)
       +'&senha='+encodeURIComponent(senha)+'&desde='+ultimoQuadroEm);
@@ -116,12 +145,13 @@ async function buscarQuadro() {
       const seg=(Date.now()-inicioJanela)/1000;
       if(seg>=2&&recebidos>0){estado.textContent='🟢 Ao vivo — '+(recebidos/seg).toFixed(1)+' fps • '+Math.round(bytesJanela*8/seg/1000)+' kbps • quadros exibidos '+exibidos+' • áudio nível '+ultimoRms;recebidos=0;bytesJanela=0;inicioJanela=Date.now();}
     } else if (r.status === 403) {
+      if (await erroRevogado(r)) return;
       estado.textContent = 'Link expirado ou senha errada.';
     } else {
       estado.textContent = 'Aguardando o motorista começar o vídeo…';
     }
   } catch (e) { if (jpegAtivo) estado.textContent = 'Reconectando…'; }
-  if (jpegAtivo) setTimeout(buscarQuadro, 110);
+  if (jpegAtivo && !linkRevogado) setTimeout(buscarQuadro, 110);
 }
 const PASSO=[7,8,9,10,11,12,13,14,16,17,19,21,23,25,28,31,34,37,41,45,50,55,60,66,73,80,88,97,107,118,130,143,157,173,190,209,230,253,279,307,337,371,408,449,494,544,598,658,724,796,876,963,1060,1166,1282,1411,1552,1707,1878,2066,2272,2499,2749,3024,3327,3660,4026,4428,4871,5358,5894,6484,7132,7845,8630,9493,10442,11487,12635,13899,15289,16818,18500,20350,22385,24623,27086,29794,32767];
 const INDICE=[-1,-1,-1,-1,2,4,6,8,-1,-1,-1,-1,2,4,6,8];
@@ -132,7 +162,7 @@ function decodificarAdpcm(dados,pred,idx){const out=new Float32Array(dados.lengt
   idx=Math.max(0,Math.min(88,idx+INDICE[codigo]));out[n++]=pred/32768;}}
  return out;}
 async function buscarAudio(){
- if(!ouvindo || modo==='webrtc')return;
+ if(!ouvindo || modo==='webrtc' || linkRevogado)return;
  try{
   const r=await fetch('/audio?sala='+encodeURIComponent(sala)+'&senha='+encodeURIComponent(senha)+'&desde='+ultimoSeqAudio);
   if(r.ok){const j=await r.json();
@@ -154,7 +184,7 @@ async function buscarAudio(){
  if(ouvindo && modo!=='webrtc') setTimeout(buscarAudio,200);
 }
 function iniciarJpeg(){
-  if (modo === 'webrtc') return;
+  if (modo === 'webrtc' || linkRevogado) return;
   const jaEstava = jpegAtivo;
   modo = 'jpeg'; jpegAtivo = true;
   video.style.display = 'block'; videoWebrtc.style.display = 'none';
@@ -194,7 +224,7 @@ async function pedirToken(){
   } finally { clearTimeout(t); }
 }
 async function tentarLiveKit(){
-  if (conectandoLK || modo === 'webrtc' || !sala || !senha) return;
+  if (conectandoLK || modo === 'webrtc' || linkRevogado || !sala || !senha) return;
   if (!window.LivekitClient) { // CDN não carregou
     iniciarJpeg(); agendarRetryLK(60000); return;
   }
@@ -204,7 +234,8 @@ async function tentarLiveKit(){
     if (r.status === 503) { // LiveKit não configurado no servidor
       iniciarJpeg(); agendarRetryLK(60000); return;
     }
-    if (!r.ok) { // 403: sala ainda não criada pelo motorista, ou senha errada
+    if (!r.ok) { // 403: sala ainda não criada, senha errada ou link revogado
+      if (await erroRevogado(r)) return;
       tentativasLK++;
       if (tentativasLK < 3 && modo !== 'jpeg') {
         estado.textContent = 'Aguardando o motorista começar o vídeo…';
@@ -272,6 +303,7 @@ async function conectarLiveKit(url, token){
     qualidadeLK = {excellent:'excelente', good:'boa', poor:'fraca', lost:'perdida'}[quality] || '';
   });
   novaRoom.on(LK.RoomEvent.Disconnected, () => {
+    if (linkRevogado) return;
     if (room === novaRoom) room = null;
     for (const el of audiosWebrtc.splice(0)) el.remove();
     if (modo === 'webrtc') modo = 'iniciando';

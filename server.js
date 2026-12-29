@@ -12,6 +12,21 @@ const path = require('path');
 const crypto = require('crypto');
 const PORT = process.env.PORT || 8080;
 const salas = new Map(); // sala -> {senha, expira, localizacao, sinais: []}
+// v4.4.26 REVOGAR LINK: sala revogada fica marcada aqui (hash da
+// senha, nunca a senha) e NUNCA mais e recriada - nem pelo papel
+// motorista. Quem abrir o link antigo recebe 403 link_revogado em
+// todos os endpoints. Marca dura 90 dias em memoria (servidor
+// reiniciar limpa; o app ja trocou para sala/senha novas, entao o
+// link antigo nao volta a mostrar o motorista).
+const revogadas = new Map(); // sala -> {senhaHash, quando}
+const REVOGADA_VALIDADE_MS = 90 * 24 * 60 * 60 * 1000;
+function hashSenha(senha) {
+  return crypto.createHash('sha256').update(String(senha || '')).digest('hex');
+}
+function linkRevogado(sala, senha) {
+  const r = revogadas.get(sala);
+  return !!r && r.senhaHash === hashSenha(senha);
+}
 
 function json(res, code, obj) {
   const body = JSON.stringify(obj);
@@ -30,6 +45,7 @@ function lerBody(req) {
   });
 }
 function salaValida(sala, senha, criar) {
+  if (revogadas.has(sala)) return null; // link revogado: nunca recria
   const agora = Date.now();
   let s = salas.get(sala);
   if (!s && criar && sala && senha) {
@@ -49,7 +65,17 @@ setInterval(() => {
     const motoristaConectado=[...v.clientes].some((c)=>c.papel==='motorista');
     if (!motoristaConectado && v.expira < agora) salas.delete(k);
   }
+  for (const [k, v] of revogadas) {
+    if (agora - v.quando > REVOGADA_VALIDADE_MS) revogadas.delete(k);
+  }
 }, 60000);
+// Recusa padrao: distingue link revogado (pagina mostra mensagem
+// clara e para de tentar) de senha errada/sala inexistente.
+function recusar(res, sala, senha) {
+  if (linkRevogado(sala, senha))
+    return json(res, 403, { erro: 'link_revogado' });
+  return json(res, 403, { erro: 'sala/senha inválida ou expirada' });
+}
 
 // ---- LiveKit (WebRTC) -------------------------------------------------
 // O segredo (LIVEKIT_API_SECRET) vive SÓ no ambiente do servidor
@@ -103,6 +129,43 @@ function salaLiveKitDe(cfg, sala) {
     .update('copiloto:' + sala).digest('hex').slice(0, 24);
   return 'copiloto-' + h;
 }
+// Apaga a sala no LiveKit (derruba motorista e familia da sala
+// antiga na revogacao). Melhor esforco: sem config ou se a API
+// falhar, novos acessos ja estao bloqueados pela marca revogada;
+// quem ja estava dentro sai ao desconectar/expirar o token (2h).
+function apagarSalaLiveKit(sala) {
+  const cfg = livekitConfig();
+  if (!cfg) return;
+  try {
+    const room = salaLiveKitDe(cfg, sala);
+    const agora = Math.floor(Date.now() / 1000);
+    const cabecalho = base64url(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
+    const corpo = base64url(JSON.stringify({
+      iss: cfg.apiKey, sub: 'servidor-familia', nbf: agora - 10,
+      iat: agora, exp: agora + 300,
+      video: { roomAdmin: true, room },
+    }));
+    const assinatura = crypto.createHmac('sha256', cfg.apiSecret)
+      .update(cabecalho + '.' + corpo).digest();
+    const token = cabecalho + '.' + corpo + '.' + base64url(assinatura);
+    const host = cfg.url.replace(/^wss:/, 'https:').replace(/^ws:/, 'http:');
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 8000);
+    fetch(host + '/twirp/livekit.RoomService/DeleteRoom', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json',
+        Authorization: 'Bearer ' + token },
+      body: JSON.stringify({ room }),
+      signal: ctrl.signal,
+    }).then((r) => {
+      console.log('revogar: LiveKit DeleteRoom HTTP ' + r.status);
+    }).catch((e) => {
+      console.log('revogar: LiveKit DeleteRoom falhou: ' + e.message);
+    }).finally(() => clearTimeout(t));
+  } catch (e) {
+    console.log('revogar: LiveKit DeleteRoom erro: ' + e.message);
+  }
+}
 function ipDoPedido(req) {
   // Atrás do Render o IP real vem em X-Forwarded-For (primeiro da lista).
   const fwd = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
@@ -154,7 +217,7 @@ const server = http.createServer(async (req, res) => {
     if (!cfg) return json(res, 503, { erro: 'livekit_nao_configurado' });
     const motorista = papel === 'motorista';
     const s = salaValida(sala, senha, motorista);
-    if (!s) return json(res, 403, { erro: 'sala_ou_senha_invalida' });
+    if (!s) return recusar(res, sala, senha);
     const identidade = motorista
       ? 'motorista'
       : 'familia-' + crypto.randomBytes(6).toString('hex');
@@ -171,7 +234,7 @@ const server = http.createServer(async (req, res) => {
   if (u.pathname === '/localizacao' && req.method === 'POST') {
     const b = await lerBody(req);
     const s = salaValida(b.sala, b.senha, true);
-    if (!s) return json(res, 403, { erro: 'sala/senha inválida ou expirada' });
+    if (!s) return recusar(res, b.sala, b.senha);
     const lat = Number(b.lat), lon = Number(b.lon);
     if (!Number.isFinite(lat) || !Number.isFinite(lon)
         || Math.abs(lat) > 90 || Math.abs(lon) > 180)
@@ -190,13 +253,13 @@ const server = http.createServer(async (req, res) => {
   if (u.pathname === '/localizacao' && req.method === 'GET') {
     const s = salaValida(u.searchParams.get('sala'),
       u.searchParams.get('senha'), false);
-    if (!s) return json(res, 403, { erro: 'sala/senha inválida ou expirada' });
+    if (!s) return recusar(res, u.searchParams.get('sala'), u.searchParams.get('senha'));
     return json(res, 200, { localizacao: s.localizacao });
   }
   if (u.pathname === '/frame' && req.method === 'POST') {
     const sala = salaValida(u.searchParams.get('sala'),
       u.searchParams.get('senha'), true);
-    if (!sala) return json(res, 403, { erro: 'sala/senha inválida ou expirada' });
+    if (!sala) return recusar(res, u.searchParams.get('sala'), u.searchParams.get('senha'));
     const partes = []; let total = 0;
     req.on('data', (c) => { total += c.length;
       if (total > 900000) req.destroy(); else partes.push(c); });
@@ -207,7 +270,7 @@ const server = http.createServer(async (req, res) => {
   if (u.pathname === '/frame' && req.method === 'GET') {
     const sala = salaValida(u.searchParams.get('sala'),
       u.searchParams.get('senha'), false);
-    if (!sala) return json(res, 403, { erro: 'sala/senha inválida ou expirada' });
+    if (!sala) return recusar(res, u.searchParams.get('sala'), u.searchParams.get('senha'));
     if (!sala.quadro) return json(res, 404, { erro: 'aguardando vídeo' });
     if (Number(u.searchParams.get('desde') || 0) >= sala.quadroEm) { res.writeHead(204, {'Cache-Control':'no-store'}); return res.end(); }
     res.writeHead(200, { 'Content-Type': 'image/jpeg',
@@ -218,7 +281,7 @@ const server = http.createServer(async (req, res) => {
   if (u.pathname === '/audio' && req.method === 'POST') {
     const sala = salaValida(u.searchParams.get('sala'),
       u.searchParams.get('senha'), true);
-    if (!sala) return json(res, 403, { erro: 'sala/senha inválida ou expirada' });
+    if (!sala) return recusar(res, u.searchParams.get('sala'), u.searchParams.get('senha'));
     const partes = []; let total = 0;
     req.on('data', (c) => { total += c.length;
       if (total > 200000) req.destroy(); else partes.push(c); });
@@ -247,7 +310,7 @@ const server = http.createServer(async (req, res) => {
   if (u.pathname === '/audio' && req.method === 'GET') {
     const sala = salaValida(u.searchParams.get('sala'),
       u.searchParams.get('senha'), false);
-    if (!sala) return json(res, 403, { erro: 'sala/senha inválida ou expirada' });
+    if (!sala) return recusar(res, u.searchParams.get('sala'), u.searchParams.get('senha'));
     const desde = Number(u.searchParams.get('desde') || 0);
     const ultimoSeq = sala.audios.length ? sala.audios[sala.audios.length-1].seq : 0;
     return json(res, 200, { ultimoSeq, audios: desde < 0 ? [] : sala.audios.filter((a) => a.seq > desde).slice(-30) });
@@ -255,7 +318,7 @@ const server = http.createServer(async (req, res) => {
   if (u.pathname === '/presenca' && req.method === 'POST') {
     const b = await lerBody(req);
     const s = salaValida(b.sala, b.senha, false);
-    if (!s) return json(res, 403, { erro: 'sala/senha inválida ou expirada' });
+    if (!s) return recusar(res, b.sala, b.senha);
     const id = String(b.viewer || '').slice(0, 80);
     if (id) s.espectadores.set(id, Date.now());
     const corte = Date.now() - 15000;
@@ -264,15 +327,46 @@ const server = http.createServer(async (req, res) => {
   }
   if (u.pathname === '/presenca' && req.method === 'GET') {
     const s = salaValida(u.searchParams.get('sala'), u.searchParams.get('senha'), false);
-    if (!s) return json(res, 403, { erro: 'sala/senha inválida ou expirada' });
+    if (!s) return recusar(res, u.searchParams.get('sala'), u.searchParams.get('senha'));
     const corte = Date.now() - 15000;
     for (const [k, v] of s.espectadores) if (v < corte) s.espectadores.delete(k);
     return json(res, 200, { assistindo: s.espectadores.size });
   }
+  // v4.4.26 REVOGAR LINK: so quem tem sala+senha atuais revoga.
+  // Apaga a sala, fecha WebSockets, marca revogada (nunca recria)
+  // e pede ao LiveKit para apagar a sala de video (derruba quem
+  // ja estava assistindo). Sala ausente (expirou/servidor
+  // reiniciou) tambem e marcada: o link antigo nao volta.
+  if (u.pathname === '/revogar' && req.method === 'POST') {
+    const b = await lerBody(req);
+    const sala = typeof b.sala === 'string' ? b.sala.slice(0, 80) : '';
+    const senha = typeof b.senha === 'string' ? b.senha.slice(0, 80) : '';
+    if (!sala || senha.length < 6) {
+      return json(res, 400, { erro: 'pedido_invalido' });
+    }
+    if (!tokenRateLimitOk(req, 'revogar|' + sala)) {
+      res.setHeader('Retry-After', '60');
+      return json(res, 429, { erro: 'muitas_tentativas' });
+    }
+    if (linkRevogado(sala, senha)) {
+      return json(res, 200, { ok: true, revogado: true, jaEstava: true });
+    }
+    const existente = salas.get(sala);
+    if (existente && existente.senha !== senha) {
+      return json(res, 403, { erro: 'sala/senha inválida' });
+    }
+    if (existente) {
+      for (const c of existente.clientes) { try { c.socket.end(); } catch(e){} }
+      salas.delete(sala);
+    }
+    revogadas.set(sala, { senhaHash: hashSenha(senha), quando: Date.now() });
+    apagarSalaLiveKit(sala); // melhor esforco, nao bloqueia a resposta
+    return json(res, 200, { ok: true, revogado: true });
+  }
   if (u.pathname === '/encerrar' && req.method === 'POST') {
     const b = await lerBody(req);
     const s = salaValida(b.sala, b.senha, false);
-    if (!s) return json(res, 403, { erro: 'sala/senha inválida' });
+    if (!s) return recusar(res, b.sala, b.senha);
     for (const c of s.clientes) { try { c.socket.end(); } catch(e){} }
     salas.delete(b.sala);
     return json(res, 200, { ok: true, encerrada: true });
@@ -282,7 +376,7 @@ const server = http.createServer(async (req, res) => {
   if (u.pathname === '/sinal' && req.method === 'POST') {
     const b = await lerBody(req);
     const s = salaValida(b.sala, b.senha, true);
-    if (!s) return json(res, 403, { erro: 'sala/senha inválida ou expirada' });
+    if (!s) return recusar(res, b.sala, b.senha);
     s.sinais.push({ de: b.de, dados: b.dados, quando: Date.now() });
     if (s.sinais.length > 200) s.sinais.splice(0, s.sinais.length - 200);
     return json(res, 200, { ok: true });
@@ -290,7 +384,7 @@ const server = http.createServer(async (req, res) => {
   if (u.pathname === '/sinal' && req.method === 'GET') {
     const s = salaValida(u.searchParams.get('sala'),
       u.searchParams.get('senha'), false);
-    if (!s) return json(res, 403, { erro: 'sala/senha inválida ou expirada' });
+    if (!s) return recusar(res, u.searchParams.get('sala'), u.searchParams.get('senha'));
     const para = u.searchParams.get('para');
     const desde = Number(u.searchParams.get('desde') || 0);
     const out = s.sinais.filter((x) => x.de !== para && x.quando > desde);
