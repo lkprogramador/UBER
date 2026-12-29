@@ -31,7 +31,7 @@
 <div id="palco">
   <video id="videoWebrtc" autoplay playsinline muted style="display:none"></video>
   <img id="video" alt="Vídeo do carro">
-  <div id="legenda">📍 <span id="rua">Rua atual: buscando GPS</span><br>🕐 <span id="relogio">--/--/---- --:--:--</span> <span id="qualidade"></span><br>👁 <span id="assistindoTela">0 assistindo</span> &nbsp;•&nbsp; 🚗 <span id="velocidade">-- km/h</span></div>
+  <div id="legenda">📍 <span id="rua">Rua atual: buscando GPS</span><br>🧭 <span id="zonaDirecao">Zona: buscando…</span><br>🕐 <span id="relogio">--/--/---- --:--:--</span> <span id="qualidade"></span><br>👁 <span id="assistindoTela">0 assistindo</span> &nbsp;•&nbsp; 🚗 <span id="velocidade">-- km/h</span></div>
 </div>
 <div id="revogado" style="display:none;position:fixed;inset:0;z-index:5;background:#000;color:#fff;text-align:center;padding:20vh 24px 0">
   <div style="font-size:64px">🚫</div>
@@ -87,7 +87,7 @@ async function buscarLocalizacao() {
     if (r.ok) {
       const j = await r.json();
       if (j.localizacao) {
-        const {lat, lon, quando, rua, precisao, velocidade} = j.localizacao;
+        const {lat, lon, quando, rua, precisao, velocidade, zonaDirecao} = j.localizacao;
         // Rua de verdade ou coordenadas precisas; nunca "buscando"
         // se ja existe posicao. Posicao velha mostra a idade.
         const idadeSeg = Math.max(0, Math.round((Date.now()-quando)/1000));
@@ -96,6 +96,10 @@ async function buscarLocalizacao() {
              + (precisao ? ' (±' + precisao + 'm)' : ''));
         if (idadeSeg > 30) texto += ' • há ' + idadeSeg + 's';
         ruaAtual = texto; relogio();
+        // v4.4.33: zona atual (norte/sul/leste/oeste/cidade) e
+        // lado do deslocamento, p/ saber p/ onde ir.
+        document.getElementById('zonaDirecao').textContent =
+          zonaDirecao || 'Zona: aguardando o aplicativo atualizar';
         // Velocidade em tempo real do GPS do carro (m/s -> km/h).
         // Sem leitura (-1) ou posicao velha: "-- km/h"; parado: 0.
         const velEl = document.getElementById('velocidade');

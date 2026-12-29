@@ -247,7 +247,9 @@ const server = http.createServer(async (req, res) => {
       velocidade: (b.velocidade === undefined || b.velocidade === null
         || Number(b.velocidade) < 0) ? -1
         : Math.min(70, Number(b.velocidade) || 0),
-      rua: String(b.rua || '').slice(0, 160) };
+      rua: String(b.rua || '').slice(0, 160),
+      // v4.4.33 zona atual + lado do deslocamento p/ legenda
+      zonaDirecao: String(b.zonaDirecao || '').slice(0, 200) };
     return json(res, 200, { ok: true });
   }
   if (u.pathname === '/localizacao' && req.method === 'GET') {
