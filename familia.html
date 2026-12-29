@@ -299,6 +299,25 @@ setInterval(()=>{ // indicador de resolução/qualidade do WebRTC
 }, 2000);
 
 // ---------- botão de áudio (serve para os dois modos) ----------
+// v4.4.23 modo noturno na pagina: mede o brilho medio do video a
+// cada 2s e realca sozinho no escuro (celular comum nao tem
+// infravermelho; isto + lanterna automatica do app e o melhor
+// possivel sem hardware IR). Volta ao normal quando clareia.
+const telaBrilho=document.createElement('canvas');telaBrilho.width=32;telaBrilho.height=18;
+setInterval(()=>{
+  try{
+    const fonte=modo==='webrtc'?videoWebrtc:video;
+    if(!fonte||fonte.style.display==='none')return;
+    const c=telaBrilho.getContext('2d',{willReadFrequently:true});
+    c.drawImage(fonte,0,0,32,18);
+    const d=c.getImageData(0,0,32,18).data;let soma=0,n=0;
+    for(let i=0;i<d.length;i+=16){soma+=(d[i]+d[i+1]+d[i+2])/3;n++;}
+    const brilho=soma/Math.max(1,n);
+    const filtro=brilho<35?'brightness(1.9) contrast(1.15) saturate(0.7)'
+      :brilho<70?'brightness(1.45) contrast(1.1)':'';
+    if(fonte.style.filter!==filtro)fonte.style.filter=filtro;
+  }catch(e){}
+},2000);
 const botao=document.getElementById('ouvir');
 function rotuloBotao(){botao.textContent=!ouvindo?'🔇 Áudio desligado — tocar para ouvir o carro':(audiosWebrtc.length?'🔊 Áudio ligado — tocar para desligar':'🔊 Áudio ligado — aguardando o som do carro…');
  botao.style.background=ouvindo?'#00e676':'#424242';botao.style.color=ouvindo?'#000':'#fff';}
