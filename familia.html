@@ -491,7 +491,7 @@ async function buscarAudio(){
     const amostras=decodificarAdpcm(p.slice(11),pred,p[8]);
     const buf=audioCtx.createBuffer(1,amostras.length,taxa||16000);buf.copyToChannel(amostras,0);
     const fonte=audioCtx.createBufferSource();fonte.buffer=buf;
-    const ganho=audioCtx.createGain();ganho.gain.value=1.25;
+    const ganho=audioCtx.createGain();ganho.gain.value=1.0; // v1.0.34 fonte ja amplificada no celular
     const comp=audioCtx.createDynamicsCompressor();
     fonte.connect(ganho);ganho.connect(comp);comp.connect(audioCtx.destination);
     if(proximoAudio<audioCtx.currentTime+0.05||proximoAudio>audioCtx.currentTime+0.9)proximoAudio=audioCtx.currentTime+0.12;
@@ -598,8 +598,10 @@ async function conectarLiveKit(url, token){
     // v1.0.32 sensibilidade maxima de quem assiste falar: sem
     // supressor cortando voz baixa, ganho automatico ligado,
     // AEC ligado (sem eco), mono 48kHz alta qualidade.
-    audioCaptureDefaults: { echoCancellation: true, noiseSuppression: false,
-      autoGainControl: true, channelCount: 1, sampleRate: 48000 },
+    // v1.0.34 som ESTEREO SEM FILTRO amplificado: nenhum
+    // processamento no microfone de quem assiste/fala.
+    audioCaptureDefaults: { echoCancellation: false, noiseSuppression: false,
+      autoGainControl: false, channelCount: { ideal: 2 }, sampleRate: 48000 },
     publishDefaults: { dtx: false, red: true,
       audioPreset: (LK.AudioPresets && LK.AudioPresets.musicHighQuality) || undefined } });
   room = novaRoom;
