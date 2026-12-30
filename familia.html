@@ -79,7 +79,7 @@
 <button id="btnDownloads" class="mini" title="Baixar vídeo dos últimos 60 segundos" aria-label="Baixar vídeo dos últimos 60 segundos">⬇️</button>
 <button id="btnTrocar" class="mini" title="Trocar câmera">🔄</button>
 <span id="sinalInternet" style="font-size:15px;white-space:nowrap">📶 …</span>
-<button id="falar" style="background:rgba(0,0,0,.65);color:#fff;border:2px solid rgba(255,255,255,.7);border-radius:999px;padding:12px 16px;font-size:15px">🎙 Falar</button>
+<button id="falar" style="background:rgba(0,0,0,.65);color:#fff;border:2px solid rgba(255,255,255,.7);border-radius:999px;padding:12px 16px;font-size:15px">🎙 Falar com motorista</button>
 <button id="ouvir" style="background:rgba(0,0,0,.65);color:#fff">🔇 Ouvir</button>
 </div>
 <div class="texto-extra" style="padding:4px 14px 14px;color:#bdbdbd;font-size:14px;text-align:center">Toque no botão para ligar o áudio. Toque de novo para desligar. Se abrir neste mesmo celular que transmite, pode dar microfonia — o certo é abrir em outro aparelho.</div>
@@ -482,13 +482,13 @@ rotuloBotao();
 // v1.0.20 falar com motorista: so se ele autorizou no app
 let falando=false, vozAutorizada=false;
 const btnFalar=document.getElementById('falar');
-setInterval(async()=>{try{const r=await fetch('/localizacao?sala='+encodeURIComponent(sala)+'&senha='+encodeURIComponent(senha));if(r.ok){const j=await r.json();vozAutorizada=!!j.vozRetorno;btnFalar.style.opacity=vozAutorizada?'1':'.45';if(!vozAutorizada&&falando){falando=false;try{await room.localParticipant.setMicrophoneEnabled(false);}catch(e){}btnFalar.textContent='🎙 Falar';}}}catch(e){}},5000);
+setInterval(async()=>{try{const r=await fetch('/localizacao?sala='+encodeURIComponent(sala)+'&senha='+encodeURIComponent(senha));if(r.ok){const j=await r.json();vozAutorizada=!!j.vozRetorno;btnFalar.style.opacity=vozAutorizada?'1':'.45';if(!vozAutorizada&&falando){falando=false;try{await room.localParticipant.setMicrophoneEnabled(false);}catch(e){}btnFalar.textContent='🎙 Falar com motorista';}}}catch(e){}},5000);
 btnFalar.onclick=async()=>{
- if(!vozAutorizada){btnFalar.textContent='🎙 Não autorizado';setTimeout(()=>btnFalar.textContent='🎙 Falar',2500);return;}
+ if(!vozAutorizada){btnFalar.textContent='🎙 Não autorizado';setTimeout(()=>btnFalar.textContent='🎙 Falar com motorista',2500);return;}
  if(!room){btnFalar.textContent='🎙 Aguarde vídeo';return;}
  falando=!falando;
  try{await room.localParticipant.setMicrophoneEnabled(falando);}catch(e){falando=false;}
- btnFalar.textContent=falando?'🔴 Falando — tocar p/ parar':'🎙 Falar';
+ btnFalar.textContent=falando?'🔴 Falando — tocar p/ parar' :'🎙 Falar com motorista';
  btnFalar.style.background=falando?'#c62828':'rgba(0,0,0,.65)';
 };
 if (!sala || !senha) estado.textContent = 'Link incompleto.';
