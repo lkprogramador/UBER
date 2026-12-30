@@ -36,6 +36,7 @@ function persistir(){
       for(const [k,v] of salas){ if(!v.localizacao&&!v.quadros) continue;
         out[k]={senhaHash:v.senhaHash||hashSenha(v.senha),localizacao:v.localizacao,
           ultimaAtividadeMotorista:v.ultimaAtividadeMotorista,
+          desconectadoEm:v.desconectadoEm||0,fraseAdministrador:v.fraseAdministrador||'',
           quadros:v.quadros?{frente:v.quadros.frente?{em:v.quadros.frente.em,jpg:v.quadros.frente.jpg.toString('base64')}:null,
             tras:v.quadros.tras?{em:v.quadros.tras.em,jpg:v.quadros.tras.jpg.toString('base64')}:null}:null};}
       fs.writeFileSync(ARQ_ULTIMOS+'.tmp',JSON.stringify(out));
@@ -49,7 +50,9 @@ function carregarUltimos(){
       const q=v.quadros?{frente:v.quadros.frente?{em:v.quadros.frente.em,jpg:Buffer.from(v.quadros.frente.jpg,'base64')}:null,
         tras:v.quadros.tras?{em:v.quadros.tras.em,jpg:Buffer.from(v.quadros.tras.jpg,'base64')}:null}:null;
       salas.set(k,{senha:null,senhaHash:v.senhaHash,expira:Date.now()+30*24*3600*1000,
-        ultimaAtividadeMotorista:v.ultimaAtividadeMotorista||0,localizacao:v.localizacao||null,
+        ultimaAtividadeMotorista:v.ultimaAtividadeMotorista||0,
+        desconectadoEm:v.desconectadoEm||0,fraseAdministrador:v.fraseAdministrador||'',
+        localizacao:v.localizacao||null,
         sinais:[],quadro:q&&q.frente?q.frente.jpg:null,quadroEm:q&&q.frente?q.frente.em:0,
         quadros:q,audios:[],clientes:new Set(),espectadores:new Map()});}
     console.log('ultimos dados restaurados: '+Object.keys(out).length+' sala(s)');
@@ -89,7 +92,7 @@ function salaValida(sala, senha, criar) {
   if (criar && !s.senha) s.senha = senha;
   const motoristaConectado=[...s.clientes].some((c)=>c.papel==='motorista');
   if (s.expira < agora && !motoristaConectado) return null;
-  if (criar) { s.expira = agora + 24 * 60 * 60 * 1000; s.ultimaAtividadeMotorista = agora; }
+  if (criar) { s.expira = agora + 24 * 60 * 60 * 1000; s.ultimaAtividadeMotorista = agora; s.desconectadoEm = 0; s.fraseAdministrador = ''; }
   return s;
 }
 setInterval(() => {
@@ -149,10 +152,25 @@ function listaPessoas(s) {
     desde: (typeof v === 'object' && v.desde) || (typeof v === 'number' ? v : Date.now()),
   })).sort((a, b) => a.desde - b.desde);
 }
+// v1.0.32 status do motorista p/ TODOS no dashboard:
+// online (sinal <20s) | offline (caiu sem senha, aguardando
+// reconexao automatica) | desconectado (encerrou com senha,
+// com frase do administrador). Ultimos dados sempre mantidos.
+function motoristaJson(s) {
+  const agora = Date.now();
+  const ultimo = s.ultimaAtividadeMotorista || 0;
+  const idadeSeg = ultimo ? Math.max(0, Math.round((agora - ultimo) / 1000)) : -1;
+  let estado = 'offline';
+  if (s.desconectadoEm && s.desconectadoEm >= ultimo) estado = 'desconectado';
+  else if (idadeSeg >= 0 && idadeSeg <= 20) estado = 'online';
+  return { estado, ultimoSinalEm: ultimo, idadeSeg,
+    desconectadoEm: s.desconectadoEm || 0,
+    fraseAdministrador: estado === 'desconectado' ? (s.fraseAdministrador || '') : '' };
+}
 function presencaJson(s, viewerId) {
   const pessoas = listaPessoas(s);
   const c = conversaDe(s);
-  const out = { assistindo: pessoas.length, pessoas,
+  const out = { assistindo: pessoas.length, pessoas, motorista: motoristaJson(s),
     conversa: { modo: c.modo, selecionadoId: c.selecionadoId,
       selecionadoNome: c.selecionadoNome, atualizadoEm: c.atualizadoEm },
     vozRetorno: !!s.vozRetorno };
@@ -355,7 +373,7 @@ const server = http.createServer(async (req, res) => {
     const s = salaValida(u.searchParams.get('sala'),
       u.searchParams.get('senha'), false);
     if (!s) return recusar(res, u.searchParams.get('sala'), u.searchParams.get('senha'));
-    return json(res, 200, { localizacao: s.localizacao, ultimaAtividadeMotorista: s.ultimaAtividadeMotorista||0, quadroFrenteEm: s.quadros&&s.quadros.frente?s.quadros.frente.em:0, quadroTrasEm: s.quadros&&s.quadros.tras?s.quadros.tras.em:0, vozRetorno: !!s.vozRetorno, conversa: conversaDe(s), agora: Date.now() });
+    return json(res, 200, { localizacao: s.localizacao, ultimaAtividadeMotorista: s.ultimaAtividadeMotorista||0, quadroFrenteEm: s.quadros&&s.quadros.frente?s.quadros.frente.em:0, quadroTrasEm: s.quadros&&s.quadros.tras?s.quadros.tras.em:0, vozRetorno: !!s.vozRetorno, conversa: conversaDe(s), motorista: motoristaJson(s), agora: Date.now() });
   }
   if (u.pathname === '/frame' && req.method === 'POST') {
     const sala = salaValida(u.searchParams.get('sala'),
@@ -548,8 +566,18 @@ const server = http.createServer(async (req, res) => {
     for (const c of s.clientes) { try { c.socket.end(); } catch(e){} }
     // v1.0.12: encerrar NAO apaga ultimos dados (familia continua
     // vendo ultima posicao/imagem com hora); so revogar apaga.
+    // v1.0.32 desconectar COM SENHA: dashboard de TODOS mostra
+    // DESCONECTADO + frase do administrador (nao "aguardando
+    // voltar"). Queda sem senha nunca chama /encerrar: vira
+    // OFFLINE aguardando reconexao automatica.
+    if (b.motivo === 'desconectado_com_senha') {
+      s.desconectadoEm = Date.now();
+      s.fraseAdministrador = String(b.fraseAdministrador || '')
+        .replace(/[\r\n\t]/g, ' ').slice(0, 240);
+    }
     s.expira = Date.now() + 30*24*3600*1000; persistir();
-    return json(res, 200, { ok: true, encerrada: true, ultimosDadosMantidos: true });
+    return json(res, 200, { ok: true, encerrada: true, ultimosDadosMantidos: true,
+      motorista: motoristaJson(s) });
   }
   // Sinalização WebRTC por long-polling: quem envia marca "de"
   // (motorista/familia); quem busca pede sinais do outro lado.

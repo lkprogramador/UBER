@@ -34,7 +34,10 @@
   .pill.aovivo{color:var(--verde);border-color:var(--verde);background:rgba(0,230,118,.08)}
   .pill.aovivo .ponto{animation:pulso 1.6s infinite}
   .pill.conectando,.pill.aguardando{color:#ffb300;border-color:#ffb300;background:rgba(255,179,0,.08)}
-  .pill.revogado{color:var(--vermelho);border-color:var(--vermelho);background:rgba(229,57,53,.1)}
+  .pill.revogado,.pill.desconectado{color:var(--vermelho);border-color:var(--vermelho);background:rgba(229,57,53,.1)}
+  .pill.offline{color:#ff9100;border-color:#ff9100;background:rgba(255,145,0,.1)}
+  #faixaStatus{display:none;position:absolute;left:12px;right:12px;bottom:12px;z-index:6;border-radius:14px;
+    padding:13px 15px;font-size:16px;font-weight:900;line-height:1.35;color:#fff}
   @keyframes pulso{0%{box-shadow:0 0 0 0 rgba(0,230,118,.55)}70%{box-shadow:0 0 0 9px rgba(0,230,118,0)}100%{box-shadow:0 0 0 0 rgba(0,230,118,0)}}
   /* ---------- dashboard ---------- */
   main.dashboard{display:grid;grid-template-columns:minmax(0,1fr) 352px;gap:14px;padding:14px;min-height:0}
@@ -179,6 +182,7 @@
     <div id="rotuloGrande" class="chip">Me Monitora • frontal</div>
     <div id="rotuloTras" class="chip" style="display:none">Traseira (rua) — tocar</div>
     <div id="ultimaAtualizacao">⏳ Buscando última atualização…</div>
+    <div id="faixaStatus" role="status"></div>
     <img id="ultimoFrente" alt="Última imagem frontal">
     <img id="ultimoTras" alt="Última imagem traseira">
   </section>
@@ -308,6 +312,7 @@ async function buscarLocalizacao() {
     if (await erroRevogado(r)) return;
     if (r.ok) {
       const j = await r.json();
+      aplicarMotorista(j.motorista);
       if (j.localizacao) {
         const {lat, lon, quando, rua, precisao, velocidade, zonaDirecao} = j.localizacao;
         // Rua de verdade ou coordenadas precisas; nunca "buscando"
@@ -397,6 +402,30 @@ function aplicarConversa(j){
   aplicarAssinaturasAudio();
   aplicarAudioWebrtc();
 }
+// v1.0.32 status do motorista p/ todos: ONLINE / OFFLINE caiu
+// aguardando reconexao automatica / DESCONECTADO com senha +
+// frase do administrador. Video andando manda (AO VIVO).
+let motoristaEstado='conectando', motoristaFrase='';
+function aplicarMotorista(m){
+  if(!m||!m.estado) return;
+  motoristaEstado=m.estado; motoristaFrase=m.fraseAdministrador||'';
+  const faixa=document.getElementById('faixaStatus');
+  const videoVivo=modo==='webrtc'&&/Ao vivo/.test(estado.textContent||'');
+  if(m.estado==='desconectado'){
+    faixa.style.display='block'; faixa.style.background='rgba(183,28,28,.96)';
+    faixa.textContent='🔴 DESCONECTADO — '+(motoristaFrase||'monitoramento encerrado pelo motorista com a senha.');
+    estado.textContent='🔴 Desconectado pelo motorista (senha) — não reconecta sozinho';
+    mostrarUltimosQuadros();
+  }else if(m.estado==='offline'&&!videoVivo){
+    faixa.style.display='block'; faixa.style.background='rgba(230,81,0,.96)';
+    faixa.textContent='🟠 OFFLINE — a conexão do motorista caiu. Aguarde: o aplicativo reconecta sozinho, sem ninguém tocar em nada.'
+      +(m.idadeSeg>=0?' Último sinal há '+m.idadeSeg+'s.':'');
+    estado.textContent='🟠 Offline — caiu, aguardando reconexão automática…';
+    mostrarUltimosQuadros();
+  }else{
+    faixa.style.display='none';
+  }
+}
 async function presenca(){
   if (linkRevogado) return;
   try{
@@ -404,7 +433,7 @@ async function presenca(){
       body:JSON.stringify({sala,senha,viewer:viewerId,nome:meuNome})});
     if (await erroRevogado(r)) return;
     if(r.ok){const j=await r.json();const n=j.assistindo||0;
-      aplicarConversa(j);
+      aplicarConversa(j); aplicarMotorista(j.motorista);
       if(podeFalarEu && !tokenVoz && room && typeof reconectarComVoz==='function') reconectarComVoz();
       document.getElementById('assistindo').textContent='👁 '+n+(n===1?' pessoa assistindo agora':' pessoas assistindo agora');
       document.getElementById('assistindoTela').textContent=n+(n===1?' assistindo':' assistindo');}
@@ -566,7 +595,10 @@ async function conectarLiveKit(url, token){
   // de eco + supressao de ruido + ganho automatico EXPLICITOS (sem isso o
   // alto-falante de quem ouve volta pelo microfone e vira eco no carro).
   const novaRoom = new LK.Room({ adaptiveStream: false, dynacast: false,
-    audioCaptureDefaults: { echoCancellation: true, noiseSuppression: true,
+    // v1.0.32 sensibilidade maxima de quem assiste falar: sem
+    // supressor cortando voz baixa, ganho automatico ligado,
+    // AEC ligado (sem eco), mono 48kHz alta qualidade.
+    audioCaptureDefaults: { echoCancellation: true, noiseSuppression: false,
       autoGainControl: true, channelCount: 1, sampleRate: 48000 },
     publishDefaults: { dtx: false, red: true,
       audioPreset: (LK.AudioPresets && LK.AudioPresets.musicHighQuality) || undefined } });
@@ -636,7 +668,7 @@ async function conectarLiveKit(url, token){
   }catch(e){}});
   novaRoom.on(LK.RoomEvent.ParticipantDisconnected, () => {
     if (modo === 'webrtc') {
-      estado.textContent = 'Motorista saiu — aguardando voltar…';
+      estado.textContent = motoristaEstado==='desconectado'?'🔴 Desconectado pelo motorista (senha)':'🟠 Offline — caiu, aguardando reconexão automática…';
       clearTimeout(timerSemVideo);
       timerSemVideo = setTimeout(()=>{ modo='iniciando'; iniciarJpeg(); }, 8000);
     }
@@ -856,9 +888,11 @@ pintarFalar();
     const txt=(estado.textContent||'');
     let cls='pill conectando', rot='CONECTANDO';
     if(linkRevogado){cls='pill revogado';rot='LINK REVOGADO';}
+    else if(motoristaEstado==='desconectado'){cls='pill desconectado';rot='DESCONECTADO';}
     else if(modo==='webrtc'&&/Ao vivo/.test(txt)){cls='pill aovivo';rot='AO VIVO';}
     else if(/Ao vivo/.test(txt)){cls='pill aovivo';rot='AO VIVO';}
-    else if(/Aguardando|Motorista saiu/.test(txt)){cls='pill aguardando';rot='AGUARDANDO';}
+    else if(motoristaEstado==='offline'){cls='pill offline';rot='OFFLINE — RECONECTANDO';}
+    else if(/Aguardando|Offline/.test(txt)){cls='pill aguardando';rot='AGUARDANDO';}
     if(pill&&pill.className!==cls){pill.className=cls;}
     const rotEl=document.getElementById('pillTexto');
     if(rotEl&&rotEl.textContent!==rot) rotEl.textContent=rot;
