@@ -71,7 +71,7 @@
 </div>
 <div id="barra">
 <button id="btnInfo" class="mini" title="Localização">📍</button>
-<button id="btnDownloads" class="mini" title="Baixar segmentos">⬇️</button>
+<button id="btnDownloads" style="flex:1;background:#c62828;color:#fff;font-weight:800;border:0;border-radius:12px;padding:10px 6px;font-size:14px">Clique aqui para baixar o vídeo dos últimos 60 segundos</button>
 <button id="btnTrocar" class="mini" title="Trocar câmera">🔄</button>
 <span id="sinalInternet" style="font-size:15px;white-space:nowrap">📶 …</span>
 <button id="ouvir" style="background:rgba(0,0,0,.65);color:#fff">🔇 Ouvir</button>
@@ -353,6 +353,12 @@ async function conectarLiveKit(url, token){
     }
   });
   novaRoom.on(LK.RoomEvent.TrackUnsubscribed, (track) => { track.detach(); });
+  // v1.0.19 frontal nao some: mutou/desmutou reanexa e toca.
+  novaRoom.on(LK.RoomEvent.TrackMuted,(pub)=>{try{pub.setSubscribed(true);}catch(e){}});
+  novaRoom.on(LK.RoomEvent.TrackUnmuted,(pub)=>{try{pub.setSubscribed(true);
+    if(pub.track&&pub.trackName!=='traseira'){pub.track.attach(videoWebrtc);videoWebrtc.play().catch(()=>{});}
+    if(pub.track&&pub.trackName==='traseira'){const vt=document.getElementById('videoTras');pub.track.attach(vt);vt.play().catch(()=>{});}
+  }catch(e){}});
   novaRoom.on(LK.RoomEvent.ParticipantDisconnected, () => {
     if (modo === 'webrtc') {
       estado.textContent = 'Motorista saiu — aguardando voltar…';
@@ -447,7 +453,13 @@ function rotuloBotao(){botao.textContent=!ouvindo?'🔇 Ouvir':(audiosWebrtc.len
  botao.style.background=ouvindo?'#00e676':'rgba(0,0,0,.65)';botao.style.color=ouvindo?'#000':'#fff';}
 document.getElementById('btnInfo').onclick=()=>{document.getElementById('legenda').classList.toggle('aberta');document.getElementById('downloads').classList.remove('aberto');};
 document.getElementById('btnTrocar').onclick=()=>{traseiraGrande=!traseiraGrande;aplicarTroca();mostrarRotulos();};
-document.getElementById('btnDownloads').onclick=()=>{document.getElementById('downloads').classList.toggle('aberto');document.getElementById('legenda').classList.remove('aberta');};
+document.getElementById('btnDownloads').onclick=async()=>{ // ultimos 60s = 2 segmentos de 30s por camera
+ try{const r=await fetch('/segmentos?sala='+encodeURIComponent(sala)+'&senha='+encodeURIComponent(senha));const j=await r.json();
+ const segs=(j.segmentos||[]).slice().sort((a,b)=>b.quando-a.quando);
+ const ult=[];for(const cam of ['frente','tras']){ult.push(...segs.filter(s=>s.camera===cam).slice(0,2));}
+ if(!ult.length){document.getElementById('downloads').classList.add('aberto');return;}
+ for(const s of ult){const a=document.createElement('a');a.download='';a.href='/segmento?sala='+encodeURIComponent(sala)+'&senha='+encodeURIComponent(senha)+'&id='+encodeURIComponent(s.id);document.body.appendChild(a);a.click();a.remove();await new Promise(r2=>setTimeout(r2,700));}
+ }catch(e){document.getElementById('downloads').classList.add('aberto');}};
 botao.onclick=async()=>{
  if(ouvindo){ouvindo=false;aplicarAudioWebrtc();
    if(audioCtx)await audioCtx.suspend();rotuloBotao();return;}
