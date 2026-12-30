@@ -9,24 +9,32 @@
   html,body{height:100%}
   *{font-weight:800!important;box-sizing:border-box} body{margin:0;background:#000;color:#fff;font-family:system-ui,Arial,sans-serif;overflow:hidden}
   header,#loc,.texto-extra{display:none}
-  #palco{position:fixed;inset:0;background:#000}
+  #palco{position:fixed;left:0;right:0;top:0;bottom:64px;background:#000}
+  #barra{position:fixed;left:0;right:0;bottom:0;height:64px;background:#000;display:flex;align-items:center;gap:10px;padding:6px 12px;z-index:8}
   #video,#videoWebrtc{width:100%;height:100%;background:#000;object-fit:cover;display:block}
   #legenda{position:absolute;left:0;right:0;bottom:92px;background:rgba(0,0,0,.72);
     border-top:3px solid #e91e63;padding:10px 14px;font-size:19px;font-weight:700;line-height:1.35}
   #qualidade{display:none}
   a{color:#f48fb1}
-  button{position:fixed;left:14px;right:14px;bottom:14px;z-index:2;background:#e91e63;color:#fff;border:0;border-radius:14px;
-    padding:16px 22px;font-size:18px;font-weight:700;width:calc(100% - 28px);
-    margin:0}
+  #ouvir{position:static;margin-left:auto;background:rgba(0,0,0,.65);color:#fff;border:2px solid rgba(255,255,255,.7);border-radius:999px;
+    padding:12px 16px;font-size:15px;font-weight:800;width:auto;margin:0}
 
   #videoTras{cursor:pointer;box-shadow:0 8px 30px rgba(0,0,0,.7)}
   #videoWebrtc{cursor:pointer}
   .grande{inset:0!important;width:100%!important;height:100%!important;aspect-ratio:auto!important;border:0!important;border-radius:0!important;z-index:1!important}
   .pequena{position:absolute!important;right:12px!important;top:64px!important;left:auto!important;width:38%!important;height:auto!important;aspect-ratio:16/9!important;border:3px solid #e53935!important;border-radius:16px!important;z-index:3!important}
-  #legenda{bottom:92px;background:rgba(10,10,12,.92);border-top:0;border-radius:18px 18px 0 0;backdrop-filter:blur(8px);font-size:clamp(15px,4.4vw,19px);line-height:1.32;max-height:38vh;overflow:hidden;overflow-wrap:anywhere}
+  #legenda{display:none;left:12px;right:12px;bottom:12px;background:rgba(10,10,12,.92);border-top:0;border-radius:18px;backdrop-filter:blur(8px);font-size:clamp(15px,4.4vw,19px);line-height:1.32;max-height:38vh;overflow:hidden;overflow-wrap:anywhere;z-index:6}
+  #legenda.aberta{display:block}
+  .mini{position:static;width:48px;height:48px;flex:0 0 auto;border-radius:50%;background:rgba(0,0,0,.65);color:#fff;border:2px solid rgba(255,255,255,.7);font-size:22px;padding:0;margin:0}
+  
   #legenda .linha{display:flex;gap:8px;align-items:flex-start;margin:3px 0}
   #zonaDestaque{font-size:clamp(20px,6vw,26px);color:#ff5252}
-  #downloads{position:absolute;left:12px;top:112px;z-index:5;background:rgba(10,10,12,.92);border:2px solid #e53935;border-radius:16px;padding:10px 12px;max-width:62vw;max-height:34vh;overflow:auto;font-size:15px;line-height:1.35} #downloads a{display:block;color:#fff;text-decoration:underline;margin:6px 0} #trocarDica{position:absolute;right:12px;top:calc(64px + 38vw*9/16 + 8px);z-index:4;background:rgba(0,0,0,.75);padding:5px 10px;border-radius:999px;font-size:13px;font-weight:700}
+  #downloads{display:none;position:absolute;left:12px;bottom:12px;z-index:6;background:rgba(10,10,12,.94);border:2px solid #e53935;border-radius:16px;padding:10px 12px;max-width:78vw;max-height:40vh;overflow:auto;font-size:15px;line-height:1.35}
+  #downloads.aberto{display:block}
+  #downloads a{display:block;color:#fff;text-decoration:underline;margin:6px 0}
+  #trocarDica{display:none}
+  #ultimaAtualizacao{display:none}
+  #rotuloGrande,#rotuloTras{opacity:.92}
 </style>
 <!-- LiveKit JS client oficial, versão fixada (2.26.3, atual em 2026-12-28).
      Se o CDN falhar, a página cai sozinha para o modo imagem (JPEG). -->
@@ -52,7 +60,6 @@
     <div class="linha"><span>🧭</span><span id="zonaDestaque">Zona: buscando…</span></div>
     <div class="linha"><span>📍</span><span id="rua">Rua atual: buscando GPS</span></div>
     <div class="linha"><span>🏘️</span><span id="bairroCidade">Bairro: buscando…</span></div>
-    <div class="linha"><span>➡️</span><span id="sentido">Sentido: buscando…</span></div>
     <div class="linha"><span>🕐</span><span id="relogio">--/--/---- --:--:--</span><span>•</span><span>👁 <span id="assistindoTela">0 assistindo</span></span><span>•</span><span>🚗 <span id="velocidade">-- km/h</span></span></div>
     <span id="zonaDirecao" style="display:none"></span><span id="qualidade"></span>
   </div>
@@ -62,7 +69,13 @@
   <div style="font-size:26px;font-weight:700;margin:16px 0">Este link foi revogado</div>
   <div style="font-size:18px;color:#bdbdbd;line-height:1.5">Ela revogou este link e ele não funciona mais.<br>Peça o link novo a ela.</div>
 </div>
-<button id="ouvir" style="background:#424242;color:#fff">🔇 Áudio desligado — tocar para ouvir o carro</button>
+<div id="barra">
+<button id="btnInfo" class="mini" title="Localização">📍</button>
+<button id="btnDownloads" class="mini" title="Baixar segmentos">⬇️</button>
+<button id="btnTrocar" class="mini" title="Trocar câmera">🔄</button>
+<span id="sinalInternet" style="font-size:15px;white-space:nowrap">📶 …</span>
+<button id="ouvir" style="background:rgba(0,0,0,.65);color:#fff">🔇 Ouvir</button>
+</div>
 <div class="texto-extra" style="padding:4px 14px 14px;color:#bdbdbd;font-size:14px;text-align:center">Toque no botão para ligar o áudio. Toque de novo para desligar. Se abrir neste mesmo celular que transmite, pode dar microfonia — o certo é abrir em outro aparelho.</div>
 <div id="loc">Localização: buscando…</div>
 <div class="texto-extra" style="padding:0 14px 14px;color:#bdbdbd">Vídeo e áudio ao vivo do carro, com rua, data e hora. Se ficar parado, peça um link novo a ela.</div>
@@ -131,16 +144,19 @@ async function buscarLocalizacao() {
         ruaAtual = texto; relogio();
         const ua=document.getElementById('ultimaAtualizacao');
         const quandoTxt=new Date(quando).toLocaleString('pt-BR');
-        if(idadeSeg>30){ua.textContent='⚠️ SEM SINAL — última posição em '+quandoTxt+' (há '+idadeSeg+'s) • precisão ±'+(precisao||'?')+'m';ua.style.background='rgba(183,28,28,.92)';mostrarUltimosQuadros();}
-        else{ua.textContent='🟢 Última atualização: '+quandoTxt+' (há '+idadeSeg+'s) • precisão ±'+(precisao||'?')+'m';ua.style.background='rgba(0,0,0,.78)';}
+        if(idadeSeg>30){document.getElementById('sinalInternet').textContent='📶 Péssima';ua.style.display='block';ua.textContent='⚠️ SEM SINAL — última posição em '+quandoTxt+' (há '+idadeSeg+'s) • precisão ±'+(precisao||'?')+'m';ua.style.background='rgba(183,28,28,.92)';mostrarUltimosQuadros();}
+        else{ua.style.display='none';if(!qualidadeLK)document.getElementById('sinalInternet').textContent=idadeSeg<=10?'📶 Boa':'📶 Regular';}
         // v4.4.33: zona atual (norte/sul/leste/oeste/cidade) e
         // lado do deslocamento, p/ saber p/ onde ir.
         const zd=zonaDirecao||'';
         document.getElementById('zonaDirecao').textContent=zd;
-        const mz=zd.match(/Zona:\s*([^.]+)/), mb=zd.match(/Bairro:\s*([^.]+)/), mc=zd.match(/Cidade:\s*([^.]+)/), ms=zd.match(/Lado do deslocamento:\s*(.+)$/);
-        document.getElementById('zonaDestaque').textContent=mz?mz[1].trim():'Zona: aguardando GPS';
-        document.getElementById('bairroCidade').textContent='Bairro: '+(mb?mb[1].trim():'—')+(mc?' • '+mc[1].trim():'');
-        document.getElementById('sentido').textContent='Sentido: '+(ms?ms[1].trim():'—');
+        const mz=zd.match(/Zona:\s*([^.]+)/), mb=zd.match(/Bairro:\s*([^.]+)/), mc=zd.match(/Cidade:\s*([^.]+)/);
+        const zonaTxt=mz?mz[1].trim():'';
+        document.getElementById('zonaDestaque').textContent=zonaTxt||'Zona: aguardando GPS';
+        const bairroTxt=mb?mb[1].trim():'', cidadeTxt=mc?mc[1].trim():'';
+        const partes=[]; if(bairroTxt&&bairroTxt.toLowerCase()!==cidadeTxt.toLowerCase())partes.push('Bairro: '+bairroTxt);
+        if(cidadeTxt&&cidadeTxt.toLowerCase()!==zonaTxt.toLowerCase())partes.push(cidadeTxt);
+        document.getElementById('bairroCidade').textContent=partes.join(' • ')||'—';
         // Velocidade em tempo real do GPS do carro (m/s -> km/h).
         // Sem leitura (-1) ou posicao velha: "-- km/h"; parado: 0.
         const velEl = document.getElementById('velocidade');
@@ -353,6 +369,8 @@ async function conectarLiveKit(url, token){
   novaRoom.on(LK.RoomEvent.ConnectionQualityChanged, (quality, participant) => {
     if (participant && participant !== novaRoom.localParticipant) return;
     qualidadeLK = {excellent:'excelente', good:'boa', poor:'fraca', lost:'perdida'}[quality] || '';
+    const sinal={excellent:'📶 Ótima',good:'📶 Boa',poor:'📶 Regular',lost:'📶 Péssima'}[quality];
+    if(sinal)document.getElementById('sinalInternet').textContent=sinal;
   });
   novaRoom.on(LK.RoomEvent.Disconnected, () => {
     if (linkRevogado) return;
@@ -395,7 +413,13 @@ function aplicarTroca(){
   document.getElementById('rotuloTras').textContent=traseiraGrande?'Frontal — tocar':'Traseira (rua) — tocar';
   document.getElementById('rotuloTras').style.top='calc(64px + 38vw*9/16 - 34px)';
 }
-document.getElementById('videoTras').addEventListener('click',()=>{traseiraGrande=!traseiraGrande;aplicarTroca();});
+document.getElementById('videoTras').addEventListener('click',()=>{traseiraGrande=!traseiraGrande;aplicarTroca();
+let timerRotulos=null;
+function mostrarRotulos(){for(const id of ['rotuloGrande','rotuloTras']){const e=document.getElementById(id);if(e&&e.style.display!=='none')e.style.visibility='visible';}
+ clearTimeout(timerRotulos);timerRotulos=setTimeout(()=>{for(const id of ['rotuloGrande','rotuloTras']){const e=document.getElementById(id);if(e)e.style.visibility='hidden';}},4000);}
+mostrarRotulos();
+document.getElementById('videoTras').addEventListener('click',mostrarRotulos);
+videoWebrtc.addEventListener('click',mostrarRotulos);});
 videoWebrtc.addEventListener('click',()=>{if(traseiraGrande){traseiraGrande=false;aplicarTroca();}});
 aplicarTroca();
 // ---------- botão de áudio (serve para os dois modos) ----------
@@ -419,8 +443,11 @@ setInterval(()=>{
   }catch(e){}
 },2000);
 const botao=document.getElementById('ouvir');
-function rotuloBotao(){botao.textContent=!ouvindo?'🔇 Áudio desligado — tocar para ouvir o carro':(audiosWebrtc.length?'🔊 Áudio ligado — tocar para desligar':'🔊 Áudio ligado — aguardando o som do carro…');
- botao.style.background=ouvindo?'#00e676':'#424242';botao.style.color=ouvindo?'#000':'#fff';}
+function rotuloBotao(){botao.textContent=!ouvindo?'🔇 Ouvir':(audiosWebrtc.length?'🔊 Ouvindo':'🔊 Aguardando som…');
+ botao.style.background=ouvindo?'#00e676':'rgba(0,0,0,.65)';botao.style.color=ouvindo?'#000':'#fff';}
+document.getElementById('btnInfo').onclick=()=>{document.getElementById('legenda').classList.toggle('aberta');document.getElementById('downloads').classList.remove('aberto');};
+document.getElementById('btnTrocar').onclick=()=>{traseiraGrande=!traseiraGrande;aplicarTroca();mostrarRotulos();};
+document.getElementById('btnDownloads').onclick=()=>{document.getElementById('downloads').classList.toggle('aberto');document.getElementById('legenda').classList.remove('aberta');};
 botao.onclick=async()=>{
  if(ouvindo){ouvindo=false;aplicarAudioWebrtc();
    if(audioCtx)await audioCtx.suspend();rotuloBotao();return;}
