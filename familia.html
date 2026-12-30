@@ -506,7 +506,7 @@ async function buscarAudio(){
     const amostras=decodificarAdpcm(p.slice(11),pred,p[8]);
     const buf=audioCtx.createBuffer(1,amostras.length,taxa||16000);buf.copyToChannel(amostras,0);
     const fonte=audioCtx.createBufferSource();fonte.buffer=buf;
-    const ganho=audioCtx.createGain();ganho.gain.value=2.2; // v1.0.37 reforco maximo de reproducao (mic baixo)
+    const ganho=audioCtx.createGain();ganho.gain.value=1.0; // v1.0.40 qualidade sem amplificar
     const comp=audioCtx.createDynamicsCompressor();
     fonte.connect(ganho);ganho.connect(comp);comp.connect(audioCtx.destination);
     if(proximoAudio<audioCtx.currentTime+0.05||proximoAudio>audioCtx.currentTime+0.9)proximoAudio=audioCtx.currentTime+0.12;
@@ -555,7 +555,8 @@ function agendarRetryLK(ms){
   clearTimeout(timerRetryLK);
   timerRetryLK = setTimeout(()=>{ if (modo !== 'webrtc') tentarLiveKit(); }, ms);
 }
-const pubsAudio=[]; // {pub, identidade} p/ assinar/desassinar por modo
+let pubsAudio=[]; // {pub, identidade} p/ assinar/desassinar por modo
+function limparAudioWebrtc(){ for(const el of audiosWebrtc.splice(0)) el.remove(); audioPorTrilha.clear(); trilhasAudio.clear(); reforcoAudio.clear(); pubsAudio=[]; }
 let pubVideoFrente=null, pubVideoTras=null; // v1.0.30 vigia anti-tela-preta
 let temFrontal=false, temTraseira=false; // v1.0.35 botao so troca p/ camera que existe
 function audioPermitido(identidade){
@@ -568,25 +569,19 @@ function aplicarAssinaturasAudio(){
   }
 }
 function aplicarAudioWebrtc(){
-  const ouvirAgora = ouvindo && podeOuvirEu;
-  // v1.0.29 CAUSA DO ECO: o <video> era desmutado e tocava o MESMO audio
-  // junto do elemento dedicado = voz dobrada com atraso (eco). Video fica
-  // SEMPRE mudo; quem toca audio e so o elemento dedicado, um por trilha.
+  // v1.0.40 QUALIDADE SEM AMPLIFICAR: elemento de audio direto,
+  // volume 1, um por trilha. Removido o reforco WebAudio 2,2x:
+  // MediaStreamSource de trilha remota com o elemento mudo pode
+  // ficar SILENCIOSO em navegadores (pessoa nao escutava o
+  // motorista) e amplificar ia contra o pedido de qualidade.
   videoWebrtc.muted = true;
   const vt2=document.getElementById('videoTras'); if(vt2) vt2.muted = true;
-  if (ouvirAgora) videoWebrtc.play().catch(()=>{});
   for (const [sid, el] of audioPorTrilha) {
     const info = trilhasAudio.get(sid);
-    const ehMotorista = info && info.identidade==='motorista';
-    const comReforco = ehMotorista && ouvirAgora && garantirReforco(sid);
-    if (reforcoAudio.has(sid)) {
-      // reforco so com Ouvir ligado e permissao (privado = silencio)
-      reforcoAudio.get(sid).ganho.gain.value = ouvirAgora ? 2.2 : 0;
-      if (ouvirAgora && audioCtx) audioCtx.resume().catch(()=>{});
-    }
-    el.muted = !ouvirAgora || comReforco || (ehMotorista && reforcoAudio.has(sid));
-    el.volume = 1;
-    if (ouvirAgora && !el.muted) el.play().catch(()=>{});
+    const permitido = info ? audioPermitido(info.identidade) : false;
+    const tocar = ouvindo && permitido;
+    el.muted = !tocar; el.volume = 1;
+    if (tocar) el.play().catch(()=>{});
   }
   rotuloBotao();
 }
@@ -651,7 +646,7 @@ async function conectarLiveKit(url, token){
   novaRoom.on(LK.RoomEvent.TrackPublished, (pub, participant) => {
     try {
       if(pub.kind==='audio'){
-        pubsAudio.push({pub, identidade: participant ? participant.identity : ''});
+        if(!pubsAudio.some(p=>p.pub===pub)) pubsAudio.push({pub, identidade: participant ? participant.identity : ''});
         pub.setSubscribed(audioPermitido(participant ? participant.identity : ''));
       } else pub.setSubscribed(true);
     } catch (e) {}
@@ -737,8 +732,10 @@ async function conectarLiveKit(url, token){
   });
   novaRoom.on(LK.RoomEvent.Disconnected, () => {
     if (linkRevogado) return;
-    if (room === novaRoom) room = null;
-    for (const el of audiosWebrtc.splice(0)) el.remove(); audioPorTrilha.clear();
+    // v1.0.40 corrida de reconexao: desconexao da sala ANTIGA nao
+    // pode derrubar a sala NOVA (token de voz) nem limpar o audio dela
+    if (room !== novaRoom) return;
+    room = null; limparAudioWebrtc();
     if (modo === 'webrtc') modo = 'iniciando';
     iniciarJpeg();               // fallback imediato…
     agendarRetryLK(5000);        // …e tenta voltar ao WebRTC com token novo
@@ -846,7 +843,7 @@ setInterval(()=>{
   }catch(e){}
 },2000);
 const botao=document.getElementById('ouvir');
-function rotuloBotao(){botao.textContent='Ouvir';
+function rotuloBotao(){botao.textContent=ouvindo?'Ouvir: ligado':'Ouvir';
  botao.style.background=ouvindo?'#00e676':'rgba(0,0,0,.65)';botao.style.color=ouvindo?'#000':'#fff';}
 document.getElementById('btnInfo').onclick=()=>{const c=document.getElementById('cardLocal');c.scrollIntoView({behavior:'smooth',block:'nearest'});c.classList.remove('flash');void c.offsetWidth;c.classList.add('flash');document.getElementById('downloads').classList.remove('aberto');};
 document.getElementById('btnTrocar').onclick=()=>escolherCamera(!traseiraGrande);
@@ -896,7 +893,7 @@ rotuloBotao();
 // ao detectar liberacao, reconecta com token novo sozinho.
 let falando=false, vozAutorizada=false;
 const btnFalar=document.getElementById('falar');
-function pintarFalar(){btnFalar.textContent='Falar';
+function pintarFalar(){btnFalar.textContent=falando?'Falar: ligado':'Falar';
  btnFalar.style.opacity=podeFalarEu?'1':'.45';
  btnFalar.title=podeFalarEu?'Falar com o motorista'
    :(conversaModo==='privado'?'Conversa privada com outra pessoa — você só assiste'
@@ -927,10 +924,19 @@ btnFalar.onclick=async()=>{
  if(!room||!tokenVoz){await reconectarComVoz();}
  if(!room){pintarFalar();return;}
  falando=!falando;
+ // v1.0.40 conversa nos dois sentidos: tocar Falar tambem liga
+ // Ouvir (mesmo gesto libera o audio no navegador)
+ if(falando && !ouvindo){ ouvindo=true; rotuloBotao();
+   try{ await room.startAudio(); }catch(e){} aplicarAudioWebrtc(); }
  try{await room.localParticipant.setMicrophoneEnabled(falando);
-   // v1.0.39 garante trilha DESMUTADA de verdade
    if(falando){const pub=room.localParticipant.getTrackPublication(LK.Track.Source.Microphone);
-     if(pub){try{await pub.unmute();}catch(e){}}}}
+     if(pub){try{await pub.unmute();}catch(e){}}
+     // confere de verdade: sem publicacao desmutada, nao finge ligado
+     const pub2=room.localParticipant.getTrackPublication(LK.Track.Source.Microphone);
+     if(!pub2 || !pub2.track || pub2.isMuted){
+       document.getElementById('conversaEstado').textContent='⚠️ Microfone não ligou — permita o microfone no navegador e toque Falar de novo';
+       falando=false; }
+     else document.getElementById('conversaEstado').textContent='🎙️ Você está falando — o motorista escuta você'; }}
  catch(e){ // token sem publicar: renova e tenta de novo
    if(falando){tokenVoz=false;await reconectarComVoz();
      try{await room.localParticipant.setMicrophoneEnabled(true);}catch(e2){falando=false;}}
