@@ -261,7 +261,7 @@ const server = http.createServer(async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     return json(res, 200, {
       ok: true, url: cfg.url, token, room, identity: identidade,
-      expiresIn: TOKEN_TTL_SEG,
+      expiresIn: TOKEN_TTL_SEG, vozRetorno: motorista || !!(s && s.vozRetorno),
     });
   }
   if (u.pathname === '/localizacao' && req.method === 'POST') {
@@ -283,7 +283,7 @@ const server = http.createServer(async (req, res) => {
       rua: String(b.rua || '').slice(0, 160),
       // v4.4.33 zona atual + lado do deslocamento p/ legenda
       zonaDirecao: String(b.zonaDirecao || '').slice(0, 200) };
-    s.vozRetorno = b.vozRetorno === true;
+    if (typeof b.vozRetorno === 'boolean') s.vozRetorno = b.vozRetorno; // v1.0.23 POST sem campo nao zera autorizacao
     s.ultimaAtividadeMotorista = Date.now(); persistir();
     return json(res, 200, { ok: true });
   }

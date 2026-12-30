@@ -79,8 +79,8 @@
 <button id="btnDownloads" class="mini" title="Baixar vídeo dos últimos 60 segundos" aria-label="Baixar vídeo dos últimos 60 segundos">⬇️</button>
 <button id="btnTrocar" class="mini" title="Trocar câmera">🔄</button>
 <span id="sinalInternet" style="font-size:15px;white-space:nowrap">📶 …</span>
-<button id="falar" style="background:rgba(0,0,0,.65);color:#fff;border:2px solid rgba(255,255,255,.7);border-radius:999px;padding:12px 16px;font-size:15px">🎙 Falar com motorista</button>
-<button id="ouvir" style="background:rgba(0,0,0,.65);color:#fff">🔇 Ouvir</button>
+<button id="falar" style="background:rgba(0,0,0,.65);color:#fff;border:2px solid rgba(255,255,255,.7);border-radius:999px;padding:12px 16px;font-size:15px">Falar</button>
+<button id="ouvir" style="background:rgba(0,0,0,.65);color:#fff">Ouvir</button>
 </div>
 <div class="texto-extra" style="padding:4px 14px 14px;color:#bdbdbd;font-size:14px;text-align:center">Toque no botão para ligar o áudio. Toque de novo para desligar. Se abrir neste mesmo celular que transmite, pode dar microfonia — o certo é abrir em outro aparelho.</div>
 <div id="loc">Localização: buscando…</div>
@@ -95,7 +95,7 @@ const videoWebrtc = document.getElementById('videoWebrtc'); // <video> WebRTC/Li
 const qualidadeEl = document.getElementById('qualidade');
 // modo: 'iniciando' | 'webrtc' | 'jpeg'. O JPEG é o comportamento
 // antigo e continua inteiro como fallback automático.
-let modo = 'iniciando', jpegAtivo = false, ouvindo = false;
+let modo = 'iniciando', jpegAtivo = false, ouvindo = false, tokenVoz=false, reconectandoVoz=false;
 let linkRevogado = false;
 // v4.4.26: link revogado pelo motorista = para tudo e avisa claro,
 // sem ficar tentando para sempre.
@@ -312,7 +312,7 @@ async function tentarLiveKit(){
       } else { iniciarJpeg(); agendarRetryLK(30000); }
       return;
     }
-    const j = await r.json();
+    const j = await r.json(); tokenVoz=!!j.vozRetorno;
     await conectarLiveKit(j.url, j.token);
   } catch (e) {
     tentativasLK++;
@@ -455,7 +455,7 @@ setInterval(()=>{
   }catch(e){}
 },2000);
 const botao=document.getElementById('ouvir');
-function rotuloBotao(){botao.textContent=!ouvindo?'🔇 Ouvir':(audiosWebrtc.length?'🔊 Ouvindo':'🔊 Aguardando som…');
+function rotuloBotao(){botao.textContent='Ouvir';
  botao.style.background=ouvindo?'#00e676':'rgba(0,0,0,.65)';botao.style.color=ouvindo?'#000':'#fff';}
 document.getElementById('btnInfo').onclick=()=>{document.getElementById('legenda').classList.toggle('aberta');document.getElementById('downloads').classList.remove('aberto');};
 document.getElementById('btnTrocar').onclick=()=>{traseiraGrande=!traseiraGrande;aplicarTroca();mostrarRotulos();};
@@ -479,18 +479,40 @@ botao.onclick=async()=>{
    proximoAudio=audioCtx.currentTime+0.25;buscarAudio();
  }};
 rotuloBotao();
-// v1.0.20 falar com motorista: so se ele autorizou no app
+// v1.0.23 Falar: motorista ativou no app = libera na hora.
+// Token antigo pode ter nascido sem permissao de publicar:
+// ao detectar liberacao, reconecta com token novo sozinho.
 let falando=false, vozAutorizada=false;
 const btnFalar=document.getElementById('falar');
-setInterval(async()=>{try{const r=await fetch('/localizacao?sala='+encodeURIComponent(sala)+'&senha='+encodeURIComponent(senha));if(r.ok){const j=await r.json();vozAutorizada=!!j.vozRetorno;btnFalar.style.opacity=vozAutorizada?'1':'.45';if(!vozAutorizada&&falando){falando=false;try{await room.localParticipant.setMicrophoneEnabled(false);}catch(e){}btnFalar.textContent='🎙 Falar com motorista';}}}catch(e){}},5000);
+function pintarFalar(){btnFalar.textContent='Falar';
+ btnFalar.style.opacity=vozAutorizada?'1':'.45';
+ btnFalar.style.background=falando?'#c62828':'rgba(0,0,0,.65)';}
+async function reconectarComVoz(){
+ if(reconectandoVoz)return; reconectandoVoz=true;
+ try{ if(room){const antiga=room; room=null; modo='iniciando';
+   try{await antiga.disconnect();}catch(e){}}
+   await tentarLiveKit();
+ }finally{ reconectandoVoz=false; pintarFalar(); }
+}
+setInterval(async()=>{try{const r=await fetch('/localizacao?sala='+encodeURIComponent(sala)+'&senha='+encodeURIComponent(senha));
+ if(r.ok){const j=await r.json();const antes=vozAutorizada;vozAutorizada=!!j.vozRetorno;
+  if(!vozAutorizada&&falando){falando=false;try{await room.localParticipant.setMicrophoneEnabled(false);}catch(e){}}
+  pintarFalar();
+  if(vozAutorizada&&!tokenVoz&&room) reconectarComVoz();
+ }}catch(e){}},3000);
 btnFalar.onclick=async()=>{
- if(!vozAutorizada){btnFalar.textContent='🎙 Não autorizado';setTimeout(()=>btnFalar.textContent='🎙 Falar com motorista',2500);return;}
- if(!room){btnFalar.textContent='🎙 Aguarde vídeo';return;}
+ if(!vozAutorizada){pintarFalar();return;}
+ if(!room||!tokenVoz){await reconectarComVoz();}
+ if(!room){pintarFalar();return;}
  falando=!falando;
- try{await room.localParticipant.setMicrophoneEnabled(falando);}catch(e){falando=false;}
- btnFalar.textContent=falando?'🔴 Falando — tocar p/ parar' :'🎙 Falar com motorista';
- btnFalar.style.background=falando?'#c62828':'rgba(0,0,0,.65)';
+ try{await room.localParticipant.setMicrophoneEnabled(falando);}
+ catch(e){ // token sem publicar: renova e tenta de novo
+   if(falando){tokenVoz=false;await reconectarComVoz();
+     try{await room.localParticipant.setMicrophoneEnabled(true);}catch(e2){falando=false;}}
+   else falando=false; }
+ pintarFalar();
 };
+pintarFalar();
 if (!sala || !senha) estado.textContent = 'Link incompleto.';
 else { tentarLiveKit(); buscarLocalizacao(); presenca(); }
 </script>
