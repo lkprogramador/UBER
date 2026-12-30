@@ -1,4 +1,4 @@
-// Servidor Família ao vivo — Meu Copiloto (BLEKINHO BOTS)
+// Servidor Família ao vivo — Me Monitora (BLEKINHO BOTS)
 // Sinalização WebRTC simples + localização. Sem dependências:
 // usa apenas http/https nativos e WebSocket manual mínimo NÃO —
 // para manter simples e auditável, este servidor usa long-polling
@@ -22,6 +22,37 @@ const revogadas = new Map(); // sala -> {senhaHash, quando}
 const REVOGADA_VALIDADE_MS = 90 * 24 * 60 * 60 * 1000;
 function hashSenha(senha) {
   return crypto.createHash('sha256').update(String(senha || '')).digest('hex');
+}
+// v1.0.12 ultimos dados persistidos em disco (sobrevive reinicio/
+// queda/celular perdido): senha so como hash, localizacao e ultimo
+// quadro frontal/traseira (base64). Revogar apaga.
+const ARQ_ULTIMOS = process.env.ULTIMOS_ARQUIVO || path.join(__dirname,'dados-ultimos.json');
+let persistTimer=null;
+function persistir(){
+  if(persistTimer) return;
+  persistTimer=setTimeout(()=>{persistTimer=null;
+    try{ const out={};
+      for(const [k,v] of salas){ if(!v.localizacao&&!v.quadros) continue;
+        out[k]={senhaHash:v.senhaHash||hashSenha(v.senha),localizacao:v.localizacao,
+          ultimaAtividadeMotorista:v.ultimaAtividadeMotorista,
+          quadros:v.quadros?{frente:v.quadros.frente?{em:v.quadros.frente.em,jpg:v.quadros.frente.jpg.toString('base64')}:null,
+            tras:v.quadros.tras?{em:v.quadros.tras.em,jpg:v.quadros.tras.jpg.toString('base64')}:null}:null};}
+      fs.writeFileSync(ARQ_ULTIMOS+'.tmp',JSON.stringify(out));
+      fs.renameSync(ARQ_ULTIMOS+'.tmp',ARQ_ULTIMOS);
+    }catch(e){console.log('persistir ultimos falhou: '+e.message);}
+  },2000);
+}
+function carregarUltimos(){
+  try{ const out=JSON.parse(fs.readFileSync(ARQ_ULTIMOS,'utf8'));
+    for(const k of Object.keys(out)){ const v=out[k];
+      const q=v.quadros?{frente:v.quadros.frente?{em:v.quadros.frente.em,jpg:Buffer.from(v.quadros.frente.jpg,'base64')}:null,
+        tras:v.quadros.tras?{em:v.quadros.tras.em,jpg:Buffer.from(v.quadros.tras.jpg,'base64')}:null}:null;
+      salas.set(k,{senha:null,senhaHash:v.senhaHash,expira:Date.now()+30*24*3600*1000,
+        ultimaAtividadeMotorista:v.ultimaAtividadeMotorista||0,localizacao:v.localizacao||null,
+        sinais:[],quadro:q&&q.frente?q.frente.jpg:null,quadroEm:q&&q.frente?q.frente.em:0,
+        quadros:q,audios:[],clientes:new Set(),espectadores:new Map()});}
+    console.log('ultimos dados restaurados: '+Object.keys(out).length+' sala(s)');
+  }catch(e){}
 }
 function linkRevogado(sala, senha) {
   const r = revogadas.get(sala);
@@ -50,10 +81,11 @@ function salaValida(sala, senha, criar) {
   let s = salas.get(sala);
   if (!s && criar && sala && senha) {
     s = { senha, expira: agora + 24 * 60 * 60 * 1000, ultimaAtividadeMotorista: agora,
-          localizacao: null, sinais: [], quadro: null, quadroEm: 0, audios: [], clientes: new Set(), espectadores: new Map() };
+          localizacao: null, sinais: [], quadro: null, quadroEm: 0, quadros: null, senhaHash: hashSenha(senha), audios: [], clientes: new Set(), espectadores: new Map() };
     salas.set(sala, s);
   }
-  if (!s || s.senha !== senha) return null;
+  if (!s || (s.senha ? s.senha !== senha : s.senhaHash !== hashSenha(senha))) return null;
+  if (criar && !s.senha) s.senha = senha;
   const motoristaConectado=[...s.clientes].some((c)=>c.papel==='motorista');
   if (s.expira < agora && !motoristaConectado) return null;
   if (criar) { s.expira = agora + 24 * 60 * 60 * 1000; s.ultimaAtividadeMotorista = agora; }
@@ -63,7 +95,7 @@ setInterval(() => {
   const agora = Date.now();
   for (const [k, v] of salas) {
     const motoristaConectado=[...v.clientes].some((c)=>c.papel==='motorista');
-    if (!motoristaConectado && v.expira < agora) salas.delete(k);
+    if (!motoristaConectado && v.expira < agora && !(v.localizacao||v.quadros)) salas.delete(k);
   }
   for (const [k, v] of revogadas) {
     if (agora - v.quando > REVOGADA_VALIDADE_MS) revogadas.delete(k);
@@ -250,13 +282,14 @@ const server = http.createServer(async (req, res) => {
       rua: String(b.rua || '').slice(0, 160),
       // v4.4.33 zona atual + lado do deslocamento p/ legenda
       zonaDirecao: String(b.zonaDirecao || '').slice(0, 200) };
+    s.ultimaAtividadeMotorista = Date.now(); persistir();
     return json(res, 200, { ok: true });
   }
   if (u.pathname === '/localizacao' && req.method === 'GET') {
     const s = salaValida(u.searchParams.get('sala'),
       u.searchParams.get('senha'), false);
     if (!s) return recusar(res, u.searchParams.get('sala'), u.searchParams.get('senha'));
-    return json(res, 200, { localizacao: s.localizacao });
+    return json(res, 200, { localizacao: s.localizacao, ultimaAtividadeMotorista: s.ultimaAtividadeMotorista||0, quadroFrenteEm: s.quadros&&s.quadros.frente?s.quadros.frente.em:0, quadroTrasEm: s.quadros&&s.quadros.tras?s.quadros.tras.em:0, agora: Date.now() });
   }
   if (u.pathname === '/frame' && req.method === 'POST') {
     const sala = salaValida(u.searchParams.get('sala'),
@@ -280,6 +313,27 @@ const server = http.createServer(async (req, res) => {
     return res.end(sala.quadro);
   }
 
+  if (u.pathname === '/ultimo-quadro' && req.method === 'POST') {
+    const sala = salaValida(u.searchParams.get('sala'), u.searchParams.get('senha'), true);
+    if (!sala) return recusar(res, u.searchParams.get('sala'), u.searchParams.get('senha'));
+    const cam = u.searchParams.get('camera') === 'tras' ? 'tras' : 'frente';
+    const partes=[]; let total=0;
+    req.on('data',(c)=>{total+=c.length; if(total>900000)req.destroy(); else partes.push(c);});
+    req.on('end',()=>{ if(!sala.quadros) sala.quadros={frente:null,tras:null};
+      sala.quadros[cam]={em:Number(u.searchParams.get('quando'))||Date.now(),jpg:Buffer.concat(partes)};
+      sala.ultimaAtividadeMotorista=Date.now(); persistir();
+      json(res,200,{ok:true,camera:cam}); });
+    return;
+  }
+  if (u.pathname === '/ultimo-quadro' && req.method === 'GET') {
+    const sala = salaValida(u.searchParams.get('sala'), u.searchParams.get('senha'), false);
+    if (!sala) return recusar(res, u.searchParams.get('sala'), u.searchParams.get('senha'));
+    const cam = u.searchParams.get('camera') === 'tras' ? 'tras' : 'frente';
+    const q = sala.quadros && sala.quadros[cam];
+    if (!q) return json(res,404,{erro:'sem ultimo quadro'});
+    res.writeHead(200,{'Content-Type':'image/jpeg','Cache-Control':'no-store','X-Quadro-Em':String(q.em)});
+    return res.end(q.jpg);
+  }
   if (u.pathname === '/audio' && req.method === 'POST') {
     const sala = salaValida(u.searchParams.get('sala'),
       u.searchParams.get('senha'), true);
@@ -361,7 +415,7 @@ const server = http.createServer(async (req, res) => {
       for (const c of existente.clientes) { try { c.socket.end(); } catch(e){} }
       salas.delete(sala);
     }
-    revogadas.set(sala, { senhaHash: hashSenha(senha), quando: Date.now() });
+    revogadas.set(sala, { senhaHash: hashSenha(senha), quando: Date.now() }); persistir();
     apagarSalaLiveKit(sala); // melhor esforco, nao bloqueia a resposta
     return json(res, 200, { ok: true, revogado: true });
   }
@@ -370,8 +424,10 @@ const server = http.createServer(async (req, res) => {
     const s = salaValida(b.sala, b.senha, false);
     if (!s) return recusar(res, b.sala, b.senha);
     for (const c of s.clientes) { try { c.socket.end(); } catch(e){} }
-    salas.delete(b.sala);
-    return json(res, 200, { ok: true, encerrada: true });
+    // v1.0.12: encerrar NAO apaga ultimos dados (familia continua
+    // vendo ultima posicao/imagem com hora); so revogar apaga.
+    s.expira = Date.now() + 30*24*3600*1000; persistir();
+    return json(res, 200, { ok: true, encerrada: true, ultimosDadosMantidos: true });
   }
   // Sinalização WebRTC por long-polling: quem envia marca "de"
   // (motorista/familia); quem busca pede sinais do outro lado.
@@ -451,4 +507,5 @@ server.on('upgrade', (req, socket) => {
   socket.on('close', sair); socket.on('error', sair);
 });
 
+carregarUltimos();
 server.listen(PORT, () => console.log('Família ao vivo na porta ' + server.address().port));

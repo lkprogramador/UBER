@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Família ao vivo — Meu Copiloto</title>
+<title>💗 Me Monitora — Família ao vivo</title>
 <style>
   /* Tela só com: imagem grande, localização, data/hora e botão de áudio. */
   html,body{height:100%}
@@ -12,10 +12,10 @@
   #palco{position:fixed;inset:0;background:#000}
   #video,#videoWebrtc{width:100%;height:100%;background:#000;object-fit:cover;display:block}
   #legenda{position:absolute;left:0;right:0;bottom:92px;background:rgba(0,0,0,.72);
-    border-top:3px solid #00e676;padding:10px 14px;font-size:19px;font-weight:700;line-height:1.35}
+    border-top:3px solid #e91e63;padding:10px 14px;font-size:19px;font-weight:700;line-height:1.35}
   #qualidade{display:none}
-  a{color:#00e676}
-  button{position:fixed;left:14px;right:14px;bottom:14px;z-index:2;background:#00e676;color:#000;border:0;border-radius:14px;
+  a{color:#f48fb1}
+  button{position:fixed;left:14px;right:14px;bottom:14px;z-index:2;background:#e91e63;color:#fff;border:0;border-radius:14px;
     padding:16px 22px;font-size:18px;font-weight:700;width:calc(100% - 28px);
     margin:0}
 </style>
@@ -30,18 +30,24 @@
 </header>
 <div id="palco">
   <video id="videoWebrtc" autoplay playsinline muted style="display:none"></video>
+  <video id="videoTras" autoplay playsinline muted style="display:none;position:absolute;right:12px;top:12px;width:38%;height:auto;aspect-ratio:16/9;border:3px solid #e91e63;border-radius:16px;object-fit:cover;z-index:3"></video>
+  <div id="rotuloTras" style="display:none;position:absolute;right:12px;top:calc(12px + 38vw*9/16);z-index:3;background:#ad1457;color:#fff;padding:4px 12px;border-radius:999px;font-weight:700">📷 Traseira (rua)</div>
+  <div style="position:absolute;left:12px;top:12px;z-index:3;background:#ad1457;color:#fff;padding:6px 14px;border-radius:999px;font-weight:700">💗 Me Monitora • frontal</div>
   <img id="video" alt="Vídeo do carro">
+  <div id="ultimaAtualizacao" style="position:absolute;left:0;right:0;top:56px;z-index:4;background:rgba(0,0,0,.78);padding:8px 14px;font-size:17px;font-weight:700">⏳ Buscando última atualização…</div>
+  <img id="ultimoFrente" alt="Última imagem frontal" style="display:none;position:absolute;left:12px;bottom:190px;width:44%;border:3px solid #ffc107;border-radius:14px;z-index:3">
+  <img id="ultimoTras" alt="Última imagem traseira" style="display:none;position:absolute;right:12px;bottom:190px;width:44%;border:3px solid #ffc107;border-radius:14px;z-index:3">
   <div id="legenda">📍 <span id="rua">Rua atual: buscando GPS</span><br>🧭 <span id="zonaDirecao">Zona: buscando…</span><br>🕐 <span id="relogio">--/--/---- --:--:--</span> <span id="qualidade"></span><br>👁 <span id="assistindoTela">0 assistindo</span> &nbsp;•&nbsp; 🚗 <span id="velocidade">-- km/h</span></div>
 </div>
 <div id="revogado" style="display:none;position:fixed;inset:0;z-index:5;background:#000;color:#fff;text-align:center;padding:20vh 24px 0">
   <div style="font-size:64px">🚫</div>
   <div style="font-size:26px;font-weight:700;margin:16px 0">Este link foi revogado</div>
-  <div style="font-size:18px;color:#bdbdbd;line-height:1.5">O motorista revogou este link e ele não funciona mais.<br>Peça o link novo ao motorista.</div>
+  <div style="font-size:18px;color:#bdbdbd;line-height:1.5">Ela revogou este link e ele não funciona mais.<br>Peça o link novo a ela.</div>
 </div>
 <button id="ouvir" style="background:#424242;color:#fff">🔇 Áudio desligado — tocar para ouvir o carro</button>
 <div class="texto-extra" style="padding:4px 14px 14px;color:#bdbdbd;font-size:14px;text-align:center">Toque no botão para ligar o áudio. Toque de novo para desligar. Se abrir neste mesmo celular que transmite, pode dar microfonia — o certo é abrir em outro aparelho.</div>
 <div id="loc">Localização: buscando…</div>
-<div class="texto-extra" style="padding:0 14px 14px;color:#bdbdbd">Vídeo e áudio ao vivo do carro, com rua, data e hora. Se ficar parado, peça um link novo ao motorista.</div>
+<div class="texto-extra" style="padding:0 14px 14px;color:#bdbdbd">Vídeo e áudio ao vivo do carro, com rua, data e hora. Se ficar parado, peça um link novo a ela.</div>
 <script>
 const q = new URLSearchParams(location.search);
 const sala = q.get('sala') || '', senha = q.get('senha') || '';
@@ -78,6 +84,15 @@ async function erroRevogado(r){
 let ruaAtual = 'Rua atual: buscando GPS';
 function relogio(){document.getElementById('relogio').textContent=new Date().toLocaleString('pt-BR');document.getElementById('rua').textContent=ruaAtual;}
 setInterval(relogio,1000);relogio();
+async function mostrarUltimosQuadros(){
+  for(const [id,cam] of [['ultimoFrente','frente'],['ultimoTras','tras']]){
+    try{const r=await fetch('/ultimo-quadro?sala='+encodeURIComponent(sala)+'&senha='+encodeURIComponent(senha)+'&camera='+cam);
+      if(r.ok){const el=document.getElementById(id);const antiga=el.src;
+        el.src=URL.createObjectURL(await r.blob());el.style.display='block';
+        el.title='Última imagem '+cam+' em '+new Date(Number(r.headers.get('X-Quadro-Em'))).toLocaleString('pt-BR');
+        if(antiga.startsWith('blob:'))URL.revokeObjectURL(antiga);}}catch(e){}
+  }
+}
 async function buscarLocalizacao() {
   if (linkRevogado) return;
   try {
@@ -96,6 +111,10 @@ async function buscarLocalizacao() {
              + (precisao ? ' (±' + precisao + 'm)' : ''));
         if (idadeSeg > 30) texto += ' • há ' + idadeSeg + 's';
         ruaAtual = texto; relogio();
+        const ua=document.getElementById('ultimaAtualizacao');
+        const quandoTxt=new Date(quando).toLocaleString('pt-BR');
+        if(idadeSeg>30){ua.textContent='⚠️ SEM SINAL — última posição em '+quandoTxt+' (há '+idadeSeg+'s) • precisão ±'+(precisao||'?')+'m';ua.style.background='rgba(183,28,28,.92)';mostrarUltimosQuadros();}
+        else{ua.textContent='🟢 Última atualização: '+quandoTxt+' (há '+idadeSeg+'s) • precisão ±'+(precisao||'?')+'m';ua.style.background='rgba(0,0,0,.78)';}
         // v4.4.33: zona atual (norte/sul/leste/oeste/cidade) e
         // lado do deslocamento, p/ saber p/ onde ir.
         document.getElementById('zonaDirecao').textContent =
@@ -266,7 +285,12 @@ async function conectarLiveKit(url, token){
     try { pub.setSubscribed(true); } catch (e) {}
   });
   novaRoom.on(LK.RoomEvent.TrackSubscribed, (track, pub) => {
-    if (track.kind === 'video') {
+    if (track.kind === 'video' && pub && pub.trackName === 'traseira') {
+      const vt = document.getElementById('videoTras');
+      vt.style.display = 'block';
+      document.getElementById('rotuloTras').style.display = 'block';
+      track.attach(vt); vt.muted = true; vt.play().catch(()=>{});
+    } else if (track.kind === 'video') {
       clearTimeout(timerSemVideo);
       // Mostra o <video> ANTES de anexar (nunca anexar escondido).
       video.style.display = 'none'; videoWebrtc.style.display = 'block';
