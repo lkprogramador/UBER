@@ -307,7 +307,9 @@ async function buscarAudio(){
     const amostras=decodificarAdpcm(p.slice(11),pred,p[8]);
     const buf=audioCtx.createBuffer(1,amostras.length,taxa||16000);buf.copyToChannel(amostras,0);
     const fonte=audioCtx.createBufferSource();fonte.buffer=buf;
-    const ganho=audioCtx.createGain();ganho.gain.value=1.4;fonte.connect(ganho);ganho.connect(audioCtx.destination);
+    const ganho=audioCtx.createGain();ganho.gain.value=1.25;
+    const comp=audioCtx.createDynamicsCompressor();
+    fonte.connect(ganho);ganho.connect(comp);comp.connect(audioCtx.destination);
     if(proximoAudio<audioCtx.currentTime+0.05||proximoAudio>audioCtx.currentTime+0.9)proximoAudio=audioCtx.currentTime+0.12;
     fonte.start(proximoAudio);proximoAudio+=buf.duration;
    }}}
@@ -328,6 +330,7 @@ function pararJpeg(){ jpegAtivo = false; }
 let room = null, conectandoLK = false, tentativasLK = 0;
 let timerRetryLK = null, timerSemVideo = null, qualidadeLK = '';
 const audiosWebrtc = [];
+const audioPorTrilha = new Map(); // sid -> elemento (UM so por trilha, anti-eco)
 function agendarRetryLK(ms){
   clearTimeout(timerRetryLK);
   timerRetryLK = setTimeout(()=>{ if (modo !== 'webrtc') tentarLiveKit(); }, ms);
@@ -344,7 +347,11 @@ function aplicarAssinaturasAudio(){
 }
 function aplicarAudioWebrtc(){
   const ouvirAgora = ouvindo && podeOuvirEu;
-  videoWebrtc.muted = !ouvirAgora;
+  // v1.0.29 CAUSA DO ECO: o <video> era desmutado e tocava o MESMO audio
+  // junto do elemento dedicado = voz dobrada com atraso (eco). Video fica
+  // SEMPRE mudo; quem toca audio e so o elemento dedicado, um por trilha.
+  videoWebrtc.muted = true;
+  const vt2=document.getElementById('videoTras'); if(vt2) vt2.muted = true;
   if (ouvirAgora) videoWebrtc.play().catch(()=>{});
   for (const el of audiosWebrtc) {
     el.muted = !ouvirAgora;
@@ -399,7 +406,14 @@ async function conectarLiveKit(url, token){
   // v4.4.20: adaptiveStream/dynacast DESLIGADOS. Com adaptiveStream,
   // o <video> nascendo escondido (display:none) podia pausar a
   // assinatura do video e a familia ouvia so o audio.
-  const novaRoom = new LK.Room({ adaptiveStream: false, dynacast: false });
+  // v1.0.29 anti-eco na pagina: microfone de quem assiste com cancelamento
+  // de eco + supressao de ruido + ganho automatico EXPLICITOS (sem isso o
+  // alto-falante de quem ouve volta pelo microfone e vira eco no carro).
+  const novaRoom = new LK.Room({ adaptiveStream: false, dynacast: false,
+    audioCaptureDefaults: { echoCancellation: true, noiseSuppression: true,
+      autoGainControl: true, channelCount: 1, sampleRate: 48000 },
+    publishDefaults: { dtx: false, red: true,
+      audioPreset: (LK.AudioPresets && LK.AudioPresets.musicHighQuality) || undefined } });
   room = novaRoom;
   novaRoom.on(LK.RoomEvent.TrackPublished, (pub, participant) => {
     try {
@@ -430,21 +444,37 @@ async function conectarLiveKit(url, token){
       const identidade = participant ? participant.identity : '';
       if(pub && !pubsAudio.some(p=>p.pub===pub)) pubsAudio.push({pub, identidade});
       try { if (pub) pub.setSubscribed(audioPermitido(identidade)); } catch (e) {}
-      const el = track.attach();
-      el.style.display = 'none'; el.muted = !(ouvindo && podeOuvirEu); el.volume = 1;
-      el.setAttribute('playsinline', '');
-      document.body.appendChild(el); audiosWebrtc.push(el);
+      // v1.0.29: um elemento por trilha; reassinatura nao cria o segundo
+      // (dois elementos da mesma voz = eco).
+      let el = audioPorTrilha.get(track.sid);
+      if (!el) {
+        el = track.attach();
+        el.style.display = 'none'; el.volume = 1;
+        el.setAttribute('playsinline', '');
+        document.body.appendChild(el); audiosWebrtc.push(el);
+        audioPorTrilha.set(track.sid, el);
+      }
+      el.muted = !(ouvindo && podeOuvirEu);
       if (ouvindo && podeOuvirEu) { novaRoom.startAudio().catch(()=>{});
         el.play().catch(()=>{}); }
       rotuloBotao();
     }
   });
-  novaRoom.on(LK.RoomEvent.TrackUnsubscribed, (track) => { track.detach(); });
+  novaRoom.on(LK.RoomEvent.TrackUnsubscribed, (track) => {
+    try { track.detach(); } catch(e){}
+    const el = audioPorTrilha.get(track.sid);
+    if (el) { el.remove(); audioPorTrilha.delete(track.sid);
+      const i = audiosWebrtc.indexOf(el); if (i>=0) audiosWebrtc.splice(i,1); }
+  });
   // v1.0.19 frontal nao some: mutou/desmutou reanexa e toca.
-  novaRoom.on(LK.RoomEvent.TrackMuted,(pub)=>{try{pub.setSubscribed(true);}catch(e){}});
-  novaRoom.on(LK.RoomEvent.TrackUnmuted,(pub)=>{try{pub.setSubscribed(true);
-    if(pub.track&&pub.trackName!=='traseira'){pub.track.attach(videoWebrtc);videoWebrtc.play().catch(()=>{});}
-    if(pub.track&&pub.trackName==='traseira'){const vt=document.getElementById('videoTras');pub.track.attach(vt);vt.play().catch(()=>{});}
+  // v1.0.29: mutou/desmutou so reanexa VIDEO. Antes reanexava tambem a
+  // trilha de AUDIO no <video> desmutado = segunda copia da voz (eco), e
+  // forcar setSubscribed(true) furava o modo privado.
+  novaRoom.on(LK.RoomEvent.TrackUnmuted,(pub)=>{try{
+    if(!pub.track || pub.kind!=='video') return;
+    pub.setSubscribed(true);
+    if(pub.trackName==='traseira'){const vt=document.getElementById('videoTras');pub.track.attach(vt);vt.muted=true;vt.play().catch(()=>{});}
+    else {pub.track.attach(videoWebrtc);videoWebrtc.muted=true;videoWebrtc.play().catch(()=>{});}
   }catch(e){}});
   novaRoom.on(LK.RoomEvent.ParticipantDisconnected, () => {
     if (modo === 'webrtc') {
@@ -468,7 +498,7 @@ async function conectarLiveKit(url, token){
   novaRoom.on(LK.RoomEvent.Disconnected, () => {
     if (linkRevogado) return;
     if (room === novaRoom) room = null;
-    for (const el of audiosWebrtc.splice(0)) el.remove();
+    for (const el of audiosWebrtc.splice(0)) el.remove(); audioPorTrilha.clear();
     if (modo === 'webrtc') modo = 'iniciando';
     iniciarJpeg();               // fallback imediato…
     agendarRetryLK(5000);        // …e tenta voltar ao WebRTC com token novo
