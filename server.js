@@ -425,14 +425,14 @@ const server = http.createServer(async (req, res) => {
     if (!s) return recusar(res, b.sala, b.senha);
     const id = String(b.viewer || '').slice(0, 80);
     if (id) s.espectadores.set(id, Date.now());
-    const corte = Date.now() - 15000;
+    const corte = Date.now() - 10000;
     for (const [k, v] of s.espectadores) if (v < corte) s.espectadores.delete(k);
     return json(res, 200, { assistindo: s.espectadores.size });
   }
   if (u.pathname === '/presenca' && req.method === 'GET') {
     const s = salaValida(u.searchParams.get('sala'), u.searchParams.get('senha'), false);
     if (!s) return recusar(res, u.searchParams.get('sala'), u.searchParams.get('senha'));
-    const corte = Date.now() - 15000;
+    const corte = Date.now() - 10000;
     for (const [k, v] of s.espectadores) if (v < corte) s.espectadores.delete(k);
     return json(res, 200, { assistindo: s.espectadores.size });
   }
