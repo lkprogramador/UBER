@@ -132,7 +132,7 @@ function base64url(dados) {
 }
 // JWT HS256 no formato que o LiveKit espera, só com crypto nativo:
 // iss = API key, sub = identidade, video = grants da sala.
-function assinarTokenLiveKit(cfg, identidade, nome, salaLiveKit, motorista) {
+function assinarTokenLiveKit(cfg, identidade, nome, salaLiveKit, motorista, vozRetorno) {
   const agora = Math.floor(Date.now() / 1000);
   const cabecalho = base64url(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
   const corpo = base64url(JSON.stringify({
@@ -146,9 +146,9 @@ function assinarTokenLiveKit(cfg, identidade, nome, salaLiveKit, motorista) {
     video: {
       roomJoin: true,
       room: salaLiveKit,
-      canPublish: motorista,
+      canPublish: motorista || !!vozRetorno,
       canSubscribe: true,
-      canPublishData: motorista,
+      canPublishData: motorista || !!vozRetorno,
     },
   }));
   const assinatura = crypto.createHmac('sha256', cfg.apiSecret)
@@ -257,7 +257,7 @@ const server = http.createServer(async (req, res) => {
     const nome = String(b.nome || (motorista ? 'Motorista' : 'Família'))
       .slice(0, 40);
     const room = salaLiveKitDe(cfg, sala);
-    const token = assinarTokenLiveKit(cfg, identidade, nome, room, motorista);
+    const token = assinarTokenLiveKit(cfg, identidade, nome, room, motorista, !!(s && s.vozRetorno));
     res.setHeader('Cache-Control', 'no-store');
     return json(res, 200, {
       ok: true, url: cfg.url, token, room, identity: identidade,
@@ -283,6 +283,7 @@ const server = http.createServer(async (req, res) => {
       rua: String(b.rua || '').slice(0, 160),
       // v4.4.33 zona atual + lado do deslocamento p/ legenda
       zonaDirecao: String(b.zonaDirecao || '').slice(0, 200) };
+    s.vozRetorno = b.vozRetorno === true;
     s.ultimaAtividadeMotorista = Date.now(); persistir();
     return json(res, 200, { ok: true });
   }
@@ -290,7 +291,7 @@ const server = http.createServer(async (req, res) => {
     const s = salaValida(u.searchParams.get('sala'),
       u.searchParams.get('senha'), false);
     if (!s) return recusar(res, u.searchParams.get('sala'), u.searchParams.get('senha'));
-    return json(res, 200, { localizacao: s.localizacao, ultimaAtividadeMotorista: s.ultimaAtividadeMotorista||0, quadroFrenteEm: s.quadros&&s.quadros.frente?s.quadros.frente.em:0, quadroTrasEm: s.quadros&&s.quadros.tras?s.quadros.tras.em:0, agora: Date.now() });
+    return json(res, 200, { localizacao: s.localizacao, ultimaAtividadeMotorista: s.ultimaAtividadeMotorista||0, quadroFrenteEm: s.quadros&&s.quadros.frente?s.quadros.frente.em:0, quadroTrasEm: s.quadros&&s.quadros.tras?s.quadros.tras.em:0, vozRetorno: !!s.vozRetorno, agora: Date.now() });
   }
   if (u.pathname === '/frame' && req.method === 'POST') {
     const sala = salaValida(u.searchParams.get('sala'),
