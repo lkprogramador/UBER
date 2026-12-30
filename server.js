@@ -361,6 +361,14 @@ const server = http.createServer(async (req, res) => {
         || Number(b.velocidade) < 0) ? -1
         : Math.min(70, Number(b.velocidade) || 0),
       rua: String(b.rua || '').slice(0, 160),
+      // v1.0.35 sinal real do celular do motorista
+      redeTipo: String(b.redeTipo || '').slice(0, 20),
+      operadora: String(b.operadora || '').slice(0, 40),
+      sinalNivel: Math.max(-1, Math.min(4, Number(b.sinalNivel ?? -1))),
+      sinalDbm: Math.max(-160, Math.min(0, Number(b.sinalDbm) || 0)),
+      fpsUpload: Math.max(0, Math.min(60, Number(b.fpsUpload) || 0)),
+      kbpsUpload: Math.max(0, Math.min(20000, Number(b.kbpsUpload) || 0)),
+      limitacao: String(b.limitacao || '').slice(0, 20),
       // v4.4.33 zona atual + lado do deslocamento p/ legenda
       zonaDirecao: String(b.zonaDirecao || '').slice(0, 200) };
     if (typeof b.vozRetorno === 'boolean') s.vozRetorno = b.vozRetorno; // v1.0.23 POST sem campo nao zera autorizacao

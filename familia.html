@@ -43,14 +43,14 @@
   main.dashboard{display:grid;grid-template-columns:minmax(0,1fr) 352px;gap:14px;padding:14px;min-height:0}
   #palco{position:relative;background:#000;border:1px solid var(--borda);border-radius:20px;overflow:hidden;
     box-shadow:0 18px 50px rgba(0,0,0,.55);min-height:0}
-  #video,#videoWebrtc{width:100%;height:100%;background:#000;object-fit:cover;display:block}
+  #video,#videoWebrtc,#videoTras{width:100%;height:100%;background:#000;object-fit:contain;object-position:center;display:block} /* v1.0.35 enquadramento inteiro, sem cortar em celular/tablet */
   #videoWebrtc{cursor:pointer}
-  .grande{object-fit:cover;inset:0!important;width:100%!important;height:100%!important;aspect-ratio:auto!important;border:0!important;border-radius:0!important;z-index:1!important}
-  .pequena{position:absolute!important;right:12px!important;top:12px!important;left:auto!important;width:min(38%,320px)!important;height:auto!important;aspect-ratio:16/9!important;border:3px solid var(--vermelho)!important;border-radius:16px!important;z-index:3!important;object-fit:cover;cursor:pointer;box-shadow:0 10px 32px rgba(0,0,0,.7)}
+  .grande{object-fit:contain;inset:0!important;width:100%!important;height:100%!important;aspect-ratio:auto!important;border:0!important;border-radius:0!important;z-index:1!important}
+  .pequena{position:absolute!important;right:12px!important;top:12px!important;left:auto!important;width:min(30%,240px)!important;height:min(42%,300px)!important;border:3px solid var(--vermelho)!important;border-radius:16px!important;z-index:3!important;object-fit:contain;cursor:pointer;box-shadow:0 10px 32px rgba(0,0,0,.7)}
   .chip{position:absolute;z-index:4;background:rgba(8,8,10,.82);border:1px solid rgba(255,255,255,.25);color:#fff;
     padding:6px 13px;border-radius:999px;font-size:13px;font-weight:800;backdrop-filter:blur(6px);pointer-events:none}
   #rotuloGrande{left:12px;top:12px}
-  #rotuloTras{right:12px;top:calc(12px + min(38%,320px)*9/16 + 8px)}
+  #rotuloTras{right:12px;top:calc(12px + min(42%,300px) + 8px)}
   #ultimaAtualizacao{display:none;position:absolute;left:12px;right:12px;top:52px;z-index:5;border-radius:14px;
     padding:10px 14px;font-size:16px;font-weight:800;background:rgba(183,28,28,.94)}
   #ultimoFrente,#ultimoTras{display:none;position:absolute;bottom:12px;width:44%;border:3px solid #ffc107;border-radius:14px;z-index:3}
@@ -139,7 +139,7 @@
     #relogioTopo{display:none}
     #quemSou{display:none}
     .pill{padding:8px 11px;font-size:12px}
-    main.dashboard{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(230px,42dvh) minmax(0,1fr);
+    main.dashboard{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(280px,52dvh) minmax(0,1fr);
       gap:10px;padding:10px}
     #barra{gap:7px;padding:8px 10px calc(8px + env(safe-area-inset-bottom))}
     .mini{width:48px;height:52px;font-size:20px;border-radius:14px}
@@ -148,6 +148,11 @@
   @media (max-width:900px) and (orientation:landscape){
     main.dashboard{grid-template-columns:minmax(0,1fr) 300px;grid-template-rows:minmax(0,1fr)}
   }
+  body.preencher .grande,body.preencher #video{object-fit:cover}
+  #palco:fullscreen{border-radius:0;border:0}
+  .segmented button:disabled{opacity:.45;cursor:not-allowed}
+  #sinalDetalhe{font-size:13px;color:var(--muted);font-weight:800;margin-top:8px;line-height:1.45}
+  #btnEnquadramento{width:100%;margin-top:10px;padding:13px;border-radius:14px;border:1px solid var(--borda);background:var(--panel2);color:var(--texto);font-size:15px;font-weight:900}
 </style>
 <!-- LiveKit JS client oficial, versão fixada (2.26.3, atual em 2026-12-28).
      Se o CDN falhar, a página cai sozinha para o modo imagem (JPEG). -->
@@ -192,10 +197,10 @@
       <div id="estado">Conectando…</div>
       <div class="grade2">
         <div class="mini-stat"><div class="rotulo">Assistindo</div><div class="valor">👁 <span id="assistindoTela">0 assistindo</span></div></div>
-        <div class="mini-stat"><div class="rotulo">Internet</div><div class="valor" id="sinalInternet">📶 …</div></div>
+        <div class="mini-stat"><div class="rotulo">Sinal do celular</div><div class="valor" id="sinalInternet">📶 …</div></div>
       </div>
       <div id="assistindo" style="display:none">👁 0 pessoas assistindo agora</div>
-      <div style="margin-top:9px"><span id="qualidade"></span></div>
+      <div id="sinalDetalhe">Sinal do celular do motorista: buscando…</div><div style="margin-top:9px"><span id="qualidade"></span></div>
     </section>
     <section class="card">
       <div class="vel-topo"><span class="vel-rotulo">Velocidade</span><span id="velocidade">-- km/h</span></div>
@@ -223,11 +228,11 @@
         <button id="segFrontal" class="ativo">Frontal</button>
         <button id="segTraseira">Traseira (rua)</button>
       </div>
-      <button id="btnTelaCheia">⛶ Tela cheia</button>
+      <button id="btnEnquadramento">🖼️ Enquadramento: imagem inteira</button><button id="btnTelaCheia">⛶ Tela cheia</button>
       <div class="dica">Toque no quadro menor do vídeo para trocar de câmera.</div>
     </section>
     <section class="card" id="downloads">
-      <h2>⬇️ Segmentos de 30s</h2>
+      <h2>⬇️ Últimos 60 segundos</h2><div class="dica" id="downloadEstado">Toque em ⬇️ para baixar os 2 segmentos mais recentes de cada câmera.</div>
       <div id="listaDownloads">Buscando…</div>
     </section>
     <div class="rodape">
@@ -314,7 +319,7 @@ async function buscarLocalizacao() {
       const j = await r.json();
       aplicarMotorista(j.motorista);
       if (j.localizacao) {
-        const {lat, lon, quando, rua, precisao, velocidade, zonaDirecao} = j.localizacao;
+        const {lat, lon, quando, rua, precisao, velocidade, zonaDirecao, redeTipo, operadora, sinalNivel, sinalDbm, fpsUpload, kbpsUpload, limitacao} = j.localizacao;
         // Rua de verdade ou coordenadas precisas; nunca "buscando"
         // se ja existe posicao. Posicao velha mostra a idade.
         const idadeSeg = Math.max(0, Math.round((Date.now()-quando)/1000));
@@ -325,7 +330,7 @@ async function buscarLocalizacao() {
         ruaAtual = texto; relogio();
         const ua=document.getElementById('ultimaAtualizacao');
         const quandoTxt=new Date(quando).toLocaleString('pt-BR');
-        if(idadeSeg>30){document.getElementById('sinalInternet').textContent='📶 Péssima';ua.style.display='block';ua.textContent='⚠️ SEM SINAL — última posição em '+quandoTxt+' (há '+idadeSeg+'s) • precisão ±'+(precisao||'?')+'m';ua.style.background='rgba(183,28,28,.92)';mostrarUltimosQuadros();}
+        if(idadeSeg>30){document.getElementById('sinalInternet').textContent='📶 Sem sinal';ua.style.display='block';ua.textContent='⚠️ SEM SINAL — última posição em '+quandoTxt+' (há '+idadeSeg+'s) • precisão ±'+(precisao||'?')+'m';ua.style.background='rgba(183,28,28,.92)';mostrarUltimosQuadros();}
         else{ua.style.display='none';if(!qualidadeLK)document.getElementById('sinalInternet').textContent=idadeSeg<=10?'📶 Boa':'📶 Regular';}
         // v4.4.33: zona atual (norte/sul/leste/oeste/cidade) e
         // lado do deslocamento, p/ saber p/ onde ir.
@@ -346,7 +351,17 @@ async function buscarLocalizacao() {
         else velEl.textContent = (velocidade < 0.5 ? 0
           : Math.round(velocidade * 3.6)) + ' km/h';
         const hora = new Date(quando).toLocaleTimeString('pt-BR');
-        locEl.innerHTML = '📍 Localização ('+hora+'): '
+        // v1.0.35 sinal REAL do celular do motorista (app manda)
+        const niveis=['Péssima','Fraca','Regular','Boa','Ótima'];
+        const nivelTxt=(sinalNivel>=0&&sinalNivel<=4)?niveis[sinalNivel]:null;
+        if(nivelTxt) document.getElementById('sinalInternet').textContent='📶 '+nivelTxt;
+        document.getElementById('sinalDetalhe').textContent='Celular do motorista: '
+          +([redeTipo,operadora].filter(Boolean).join(' • ')||'rede buscando')
+          +(nivelTxt?' • sinal '+nivelTxt+' ('+sinalNivel+'/4'+(sinalDbm?' • '+sinalDbm+' dBm':'')+')':'')
+          +(kbpsUpload?' • envio '+Math.round(kbpsUpload)+' kbps'+(fpsUpload?' • '+Number(fpsUpload).toFixed(0)+' fps':''):'')
+          +(limitacao&&limitacao!=='none'?' • limite: '+limitacao:'')
+          +' • GPS ±'+(precisao||'?')+'m • há '+idadeSeg+'s';
+        locEl.innerHTML = '📍 Localização precisa ±'+(precisao||'?')+'m ('+hora+', há '+idadeSeg+'s): '
           + '<a target="_blank" href="https://www.google.com/maps?q='
           + lat + ',' + lon + '">abrir no mapa</a>';
       }
@@ -418,7 +433,7 @@ function aplicarMotorista(m){
     mostrarUltimosQuadros();
   }else if(m.estado==='offline'&&!videoVivo){
     faixa.style.display='block'; faixa.style.background='rgba(230,81,0,.96)';
-    faixa.textContent='🟠 OFFLINE — a conexão do motorista caiu. Aguarde: o aplicativo reconecta sozinho, sem ninguém tocar em nada.'
+    faixa.textContent='🟠 OFFLINE — a conexão do motorista caiu. Aguarde a reconexão: o aplicativo reconecta sozinho, sem ninguém tocar em nada.'
       +(m.idadeSeg>=0?' Último sinal há '+m.idadeSeg+'s.':'');
     estado.textContent='🟠 Offline — caiu, aguardando reconexão automática…';
     mostrarUltimosQuadros();
@@ -521,6 +536,7 @@ function agendarRetryLK(ms){
 }
 const pubsAudio=[]; // {pub, identidade} p/ assinar/desassinar por modo
 let pubVideoFrente=null, pubVideoTras=null; // v1.0.30 vigia anti-tela-preta
+let temFrontal=false, temTraseira=false; // v1.0.35 botao so troca p/ camera que existe
 function audioPermitido(identidade){
   if(identidade==='motorista') return podeOuvirEu;
   return conversaModo!=='privado'; // privado: ninguem escuta a conversa
@@ -615,13 +631,13 @@ async function conectarLiveKit(url, token){
   });
   novaRoom.on(LK.RoomEvent.TrackSubscribed, (track, pub, participant) => {
     if (track.kind === 'video' && pub && pub.trackName === 'traseira') {
-      pubVideoTras = pub;
+      pubVideoTras = pub; temTraseira=true; atualizarBotoesCamera();
       const vt = document.getElementById('videoTras');
       vt.style.display = 'block';
       document.getElementById('rotuloTras').style.display = 'block';
       track.attach(vt); vt.muted = true; vt.play().catch(()=>{});
     } else if (track.kind === 'video') {
-      pubVideoFrente = pub;
+      pubVideoFrente = pub; temFrontal=true; atualizarBotoesCamera();
       clearTimeout(timerSemVideo);
       // Mostra o <video> ANTES de anexar (nunca anexar escondido).
       video.style.display = 'none'; videoWebrtc.style.display = 'block';
@@ -676,7 +692,7 @@ async function conectarLiveKit(url, token){
     }
   });
   novaRoom.on(LK.RoomEvent.Reconnecting, () => {
-    estado.textContent = 'Reconectando o vídeo…';
+    estado.textContent = '🟠 Offline — aguarde a reconexão…';
   });
   novaRoom.on(LK.RoomEvent.Reconnected, () => {
     if (modo === 'webrtc') estado.textContent = '🟢 Ao vivo — vídeo contínuo (WebRTC)';
@@ -685,7 +701,7 @@ async function conectarLiveKit(url, token){
     if (participant && participant !== novaRoom.localParticipant) return;
     qualidadeLK = {excellent:'excelente', good:'boa', poor:'fraca', lost:'perdida'}[quality] || '';
     const sinal={excellent:'📶 Ótima',good:'📶 Boa',poor:'📶 Regular',lost:'📶 Péssima'}[quality];
-    if(sinal)document.getElementById('sinalInternet').textContent=sinal;
+    /* v1.0.35 sinal exibido e do celular do motorista, nao do espectador */
   });
   novaRoom.on(LK.RoomEvent.Disconnected, () => {
     if (linkRevogado) return;
@@ -749,6 +765,16 @@ setInterval(()=>{ // indicador de resolução/qualidade do WebRTC
 
 // Troca frontal/traseira: toque no quadro menor amplia; toque no grande volta.
 let traseiraGrande=false;
+function atualizarBotoesCamera(){
+  const bf=document.getElementById('segFrontal'),bt=document.getElementById('segTraseira');
+  if(bf){bf.disabled=!temFrontal;bf.textContent=temFrontal?'Frontal':'Frontal (aguardando)';}
+  if(bt){bt.disabled=!temTraseira;bt.textContent=temTraseira?'Traseira (rua)':'Traseira (aguardando)';}
+}
+function escolherCamera(tras){
+  if(tras&&!temTraseira){estado.textContent='⏳ Câmera traseira ainda não chegou — aguardando o celular publicar as duas câmeras.';return;}
+  if(!tras&&!temFrontal){estado.textContent='⏳ Câmera frontal ainda não chegou.';return;}
+  traseiraGrande=tras;aplicarTroca();mostrarRotulos();
+}
 function aplicarTroca(){
   const vt=document.getElementById('videoTras');
   videoWebrtc.classList.toggle('grande',!traseiraGrande);
@@ -763,9 +789,9 @@ function aplicarTroca(){
 let timerRotulos=null;
 function mostrarRotulos(){for(const id of ['rotuloGrande','rotuloTras']){const e=document.getElementById(id);if(e&&e.style.display!=='none')e.style.visibility='visible';}
  clearTimeout(timerRotulos);timerRotulos=setTimeout(()=>{for(const id of ['rotuloGrande','rotuloTras']){const e=document.getElementById(id);if(e)e.style.visibility='hidden';}},4000);}
-document.getElementById('videoTras').addEventListener('click',()=>{traseiraGrande=!traseiraGrande;aplicarTroca();mostrarRotulos();});
+document.getElementById('videoTras').addEventListener('click',()=>escolherCamera(!traseiraGrande));
 videoWebrtc.addEventListener('click',mostrarRotulos);
-videoWebrtc.addEventListener('click',()=>{if(traseiraGrande){traseiraGrande=false;aplicarTroca();}});
+videoWebrtc.addEventListener('click',()=>{if(traseiraGrande)escolherCamera(false);});
 aplicarTroca();
 // ---------- botão de áudio (serve para os dois modos) ----------
 // v4.4.23 modo noturno na pagina: mede o brilho medio do video a
@@ -791,14 +817,28 @@ const botao=document.getElementById('ouvir');
 function rotuloBotao(){botao.textContent='Ouvir';
  botao.style.background=ouvindo?'#00e676':'rgba(0,0,0,.65)';botao.style.color=ouvindo?'#000':'#fff';}
 document.getElementById('btnInfo').onclick=()=>{const c=document.getElementById('cardLocal');c.scrollIntoView({behavior:'smooth',block:'nearest'});c.classList.remove('flash');void c.offsetWidth;c.classList.add('flash');document.getElementById('downloads').classList.remove('aberto');};
-document.getElementById('btnTrocar').onclick=()=>{traseiraGrande=!traseiraGrande;aplicarTroca();mostrarRotulos();};
-document.getElementById('btnDownloads').onclick=async()=>{ // ultimos 60s = 2 segmentos de 30s por camera
- try{const r=await fetch('/segmentos?sala='+encodeURIComponent(sala)+'&senha='+encodeURIComponent(senha));const j=await r.json();
- const segs=(j.segmentos||[]).slice().sort((a,b)=>b.quando-a.quando);
- const ult=[];for(const cam of ['frente','tras']){ult.push(...segs.filter(s=>s.camera===cam).slice(0,2));}
- if(!ult.length){document.getElementById('downloads').classList.add('aberto');return;}
- for(const s of ult){const a=document.createElement('a');a.download='';a.href='/segmento?sala='+encodeURIComponent(sala)+'&senha='+encodeURIComponent(senha)+'&id='+encodeURIComponent(s.id);document.body.appendChild(a);a.click();a.remove();await new Promise(r2=>setTimeout(r2,700));}
- }catch(e){document.getElementById('downloads').classList.add('aberto');}};
+document.getElementById('btnTrocar').onclick=()=>escolherCamera(!traseiraGrande);
+document.getElementById('btnDownloads').onclick=async()=>{ // v1.0.35 ultimos 60s com retorno visivel
+ const card=document.getElementById('downloads'), lista=document.getElementById('listaDownloads'), st=document.getElementById('downloadEstado');
+ card.classList.add('aberto'); st.textContent='Buscando os últimos 60 segundos…';
+ try{
+  const r=await fetch('/segmentos?sala='+encodeURIComponent(sala)+'&senha='+encodeURIComponent(senha));
+  if(!r.ok) throw new Error('HTTP '+r.status);
+  const j=await r.json();
+  const segs=(j.segmentos||[]).slice().sort((a,b)=>b.quando-a.quando);
+  const ult=[];for(const cam of ['frente','tras']){ult.push(...segs.filter(x=>x.camera===cam).slice(0,2));}
+  if(!ult.length){st.textContent='⏳ Nenhum segmento chegou ainda. Aguarde até 30s com o motorista conectado e toque de novo.';lista.textContent='';return;}
+  st.textContent='⬇️ Baixando '+ult.length+' arquivo(s) dos últimos 60s. Se o navegador pedir, permita vários downloads.';
+  lista.innerHTML=ult.map(x=>'<a download href="/segmento?sala='+encodeURIComponent(sala)+'&senha='+encodeURIComponent(senha)+'&id='+encodeURIComponent(x.id)+'">'+(x.camera==='tras'?'Traseira':'Frontal')+' • '+new Date(x.quando).toLocaleTimeString('pt-BR')+' • '+(x.bytes/1048576).toFixed(1)+' MB</a>').join('');
+  for(const seg of ult){
+    const a=document.createElement('a');a.download='';a.href='/segmento?sala='+encodeURIComponent(sala)+'&senha='+encodeURIComponent(senha)+'&id='+encodeURIComponent(seg.id);
+    document.body.appendChild(a);a.click();a.remove();
+    await new Promise(r2=>setTimeout(r2,1200));
+  }
+  st.textContent='✅ Download iniciado. Se algum não baixar, toque no arquivo na lista abaixo.';
+ }catch(e){st.textContent='⚠️ Não foi possível buscar os segmentos agora. Verifique a conexão e toque de novo.';}
+ card.scrollIntoView({behavior:'smooth',block:'nearest'});
+};
 botao.onclick=async()=>{
  if(!podeOuvirEu){
    const el=document.getElementById('conversaEstado');
@@ -866,13 +906,22 @@ pintarFalar();
 (function(){
   const pill=document.getElementById('pillAoVivo');
   const segF=document.getElementById('segFrontal'), segT=document.getElementById('segTraseira');
-  if(segF) segF.onclick=()=>{traseiraGrande=false;aplicarTroca();mostrarRotulos();};
-  if(segT) segT.onclick=()=>{traseiraGrande=true;aplicarTroca();mostrarRotulos();};
+  if(segF) segF.onclick=()=>escolherCamera(false);
+  if(segT) segT.onclick=()=>escolherCamera(true); atualizarBotoesCamera();
   const btnFull=document.getElementById('btnTelaCheia');
-  if(btnFull) btnFull.onclick=()=>{
+  if(btnFull) btnFull.onclick=async()=>{
     const palco=document.getElementById('palco');
-    if(document.fullscreenElement) document.exitFullscreen().catch(()=>{});
-    else if(palco.requestFullscreen) palco.requestFullscreen().catch(()=>{});
+    try{
+      if(document.fullscreenElement) await document.exitFullscreen();
+      else if(palco.requestFullscreen) await palco.requestFullscreen();
+      else if(palco.webkitRequestFullscreen) palco.webkitRequestFullscreen();
+      else estado.textContent='Tela cheia não suportada neste navegador.';
+    }catch(e){ estado.textContent='Não foi possível abrir tela cheia neste aparelho.'; }
+  };
+  const btnFit=document.getElementById('btnEnquadramento');
+  if(btnFit) btnFit.onclick=()=>{
+    const preencher=document.body.classList.toggle('preencher');
+    btnFit.textContent=preencher?'🖼️ Enquadramento: preencher tela':'🖼️ Enquadramento: imagem inteira';
   };
   const quem=document.getElementById('quemSou');
   const bd=document.getElementById('btnDownloads');
