@@ -113,33 +113,92 @@ function recusar(res, sala, senha) {
   return json(res, 403, { erro: 'sala/senha inválida ou expirada' });
 }
 
-// v1.0.28 conversa: TODOS (canal aberto) x PRIVADO (so a pessoa
-// selecionada fala e ouve o motorista; demais veem video/
-// localizacao mutados). Estado por sala, definido pelo app do
-// motorista (POST /conversa e campos no POST /localizacao) e
-// devolvido no heartbeat /presenca p/ valer em segundos sem
-// recarregar a pagina.
+// v1.0.42 conversa AUTOMATICA, sem ajuste manual:
+// 0 pessoas = privado sem ninguem; 1 = privado so com ela;
+// 2+ = canal aberto para todos. Trava manual opcional do
+// motorista (privar/abrir na mao) vale na sessao; se a pessoa
+// da trava sair, o automatico reassume. Troca 1<->2+ confirma
+// por ~4s p/ recarregar a pagina nao abrir/fechar a toa.
 function conversaDe(s) {
-  if (!s.conversa) s.conversa = { modo: 'privado', selecionadoId: '', selecionadoNome: '', atualizadoEm: 0 }; // v1.0.41 padrao PRIVADO
+  if (!s.conversa) s.conversa = { modo: 'privado', selecionadoId: '',
+    selecionadoNome: '', atualizadoEm: 0, automatico: true,
+    pessoasAplicadas: 0, candidata: '', candidataDesde: 0 };
+  if (s.conversa.automatico === undefined) s.conversa.automatico = true;
   return s.conversa;
 }
-function aplicarConversa(s, modo, selecionadoId, selecionadoNome) {
+function alvoAutomatico(pessoas) {
+  if (pessoas.length === 1) return { modo: 'privado',
+    selecionadoId: pessoas[0].id, selecionadoNome: pessoas[0].nome || '' };
+  if (pessoas.length >= 2) return { modo: 'todos',
+    selecionadoId: '', selecionadoNome: '' };
+  return { modo: 'privado', selecionadoId: '', selecionadoNome: '' };
+}
+function recalcAutomatico(s, imediato) {
   const c = conversaDe(s);
-  // v1.0.41: canal so abre com 'todos' EXPLICITO do motorista;
-  // qualquer outro valor cai em privado (nunca abre sozinho).
+  const pessoas = listaPessoas(s);
+  if (!c.automatico) {
+    const travaValida = c.modo === 'todos'
+      || !c.selecionadoId
+      || pessoas.some((p) => p.id === c.selecionadoId);
+    if (travaValida) return c;
+    c.automatico = true; imediato = true; // pessoa da trava saiu
+  }
+  const alvo = alvoAutomatico(pessoas);
+  const assinatura = alvo.modo + '|' + alvo.selecionadoId;
+  const atual = c.modo + '|' + (c.selecionadoId || '');
+  if (assinatura === atual) {
+    c.candidata = ''; c.candidataDesde = 0;
+    c.pessoasAplicadas = pessoas.length;
+    s.vozRetorno = pessoas.length > 0;
+    return c;
+  }
+  const primeiraEntrada = (c.pessoasAplicadas || 0) === 0 && pessoas.length > 0;
+  const agora = Date.now();
+  if (!imediato && !primeiraEntrada) {
+    if (c.candidata !== assinatura) {
+      c.candidata = assinatura; c.candidataDesde = agora; return c;
+    }
+    if (agora - c.candidataDesde < 4000) return c;
+  }
+  c.modo = alvo.modo; c.selecionadoId = alvo.selecionadoId;
+  c.selecionadoNome = alvo.selecionadoNome;
+  c.pessoasAplicadas = pessoas.length;
+  c.candidata = ''; c.candidataDesde = 0;
+  c.atualizadoEm = agora;
+  s.vozRetorno = pessoas.length > 0;
+  return c;
+}
+function aplicarConversa(s, modo, selecionadoId, selecionadoNome, automatico) {
+  const c = conversaDe(s);
+  if (automatico === true) {
+    c.automatico = true;
+    return recalcAutomatico(s, true);
+  }
+  // manual explicito (trava opcional) ou app antigo sem campo
+  c.automatico = false;
   c.modo = modo === 'todos' ? 'todos' : 'privado';
   c.selecionadoId = String(selecionadoId || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 80);
   c.selecionadoNome = String(selecionadoNome || '').replace(/[\r\n\t"\\]/g, ' ').trim().slice(0, 40);
   if (c.modo === 'todos') { c.selecionadoId = ''; c.selecionadoNome = ''; }
+  c.candidata = ''; c.candidataDesde = 0;
   c.atualizadoEm = Date.now();
   return c;
 }
+function aplicativoAtivo(s) {
+  const ultimo = s.ultimaAtividadeMotorista || 0;
+  return !!ultimo && Date.now() - ultimo <= 25000
+    && !(s.desconectadoEm && s.desconectadoEm >= ultimo);
+}
 function podeFalar(s, viewerId) {
-  if (!s.vozRetorno) return false;
+  recalcAutomatico(s, false);
+  // Falar so com o aplicativo do motorista ativo/monitorando.
+  if (!aplicativoAtivo(s) || !s.vozRetorno) return false;
   const c = conversaDe(s);
   return c.modo !== 'privado' || (!!c.selecionadoId && c.selecionadoId === viewerId);
 }
 function podeOuvirMotorista(s, viewerId) {
+  recalcAutomatico(s, false);
+  if (!aplicativoAtivo(s)) return false;
   const c = conversaDe(s);
   return c.modo !== 'privado' || (!!c.selecionadoId && c.selecionadoId === viewerId);
 }
@@ -170,12 +229,14 @@ function motoristaJson(s) {
     fraseAdministrador: estado === 'desconectado' ? (s.fraseAdministrador || '') : '' };
 }
 function presencaJson(s, viewerId) {
+  recalcAutomatico(s, false);
   const pessoas = listaPessoas(s);
   const c = conversaDe(s);
   const out = { assistindo: pessoas.length, pessoas, motorista: motoristaJson(s),
     conversa: { modo: c.modo, selecionadoId: c.selecionadoId,
-      selecionadoNome: c.selecionadoNome, atualizadoEm: c.atualizadoEm },
-    vozRetorno: !!s.vozRetorno };
+      selecionadoNome: c.selecionadoNome, atualizadoEm: c.atualizadoEm,
+      automatico: c.automatico !== false },
+    vozRetorno: !!s.vozRetorno, aplicativoAtivo: aplicativoAtivo(s) };
   if (viewerId !== undefined) out.voce = {
     podeFalar: podeFalar(s, viewerId),
     podeOuvirMotorista: podeOuvirMotorista(s, viewerId) };
@@ -343,7 +404,10 @@ const server = http.createServer(async (req, res) => {
       ok: true, url: cfg.url, token, room, identity: identidade,
       expiresIn: TOKEN_TTL_SEG, vozRetorno: motorista || !!s.vozRetorno,
       podeFalar: publicar, podeOuvirMotorista: motorista || podeOuvirMotorista(s, viewerId),
-      conversa: conversaDe(s),
+      conversa: (() => { const c = conversaDe(s); return {
+        modo: c.modo, selecionadoId: c.selecionadoId,
+        selecionadoNome: c.selecionadoNome,
+        automatico: c.automatico !== false }; })(),
     });
   }
   if (u.pathname === '/localizacao' && req.method === 'POST') {
@@ -371,11 +435,21 @@ const server = http.createServer(async (req, res) => {
       fpsUpload: Math.max(0, Math.min(60, Number(b.fpsUpload) || 0)),
       kbpsUpload: Math.max(0, Math.min(20000, Number(b.kbpsUpload) || 0)),
       limitacao: String(b.limitacao || '').slice(0, 20),
+      autoPerfil: String(b.autoPerfil || '').slice(0, 30),
+      autoRotulo: String(b.autoRotulo || '').slice(0, 160),
       // v4.4.33 zona atual + lado do deslocamento p/ legenda
       zonaDirecao: String(b.zonaDirecao || '').slice(0, 200) };
-    if (typeof b.vozRetorno === 'boolean') s.vozRetorno = b.vozRetorno; // v1.0.23 POST sem campo nao zera autorizacao
-    if (typeof b.conversaModo === 'string')
-      aplicarConversa(s, b.conversaModo, b.conversaSelecionadoId, b.conversaSelecionadoNome);
+    if (typeof b.conversaAutomatico === 'boolean') {
+      // v1.0.42 automatico nao e sobrescrito pelo modo antigo
+      // que o app ainda tinha antes da leitura de presenca.
+      if (b.conversaAutomatico) { conversaDe(s).automatico = true; recalcAutomatico(s, false); }
+      else aplicarConversa(s, b.conversaModo, b.conversaSelecionadoId, b.conversaSelecionadoNome, false);
+      if (!b.conversaAutomatico && typeof b.vozRetorno === 'boolean') s.vozRetorno = b.vozRetorno;
+    } else {
+      if (typeof b.vozRetorno === 'boolean') s.vozRetorno = b.vozRetorno;
+      if (typeof b.conversaModo === 'string')
+        aplicarConversa(s, b.conversaModo, b.conversaSelecionadoId, b.conversaSelecionadoNome, false);
+    }
     s.ultimaAtividadeMotorista = Date.now(); persistir();
     return json(res, 200, { ok: true });
   }
@@ -383,7 +457,7 @@ const server = http.createServer(async (req, res) => {
     const s = salaValida(u.searchParams.get('sala'),
       u.searchParams.get('senha'), false);
     if (!s) return recusar(res, u.searchParams.get('sala'), u.searchParams.get('senha'));
-    return json(res, 200, { localizacao: s.localizacao, ultimaAtividadeMotorista: s.ultimaAtividadeMotorista||0, quadroFrenteEm: s.quadros&&s.quadros.frente?s.quadros.frente.em:0, quadroTrasEm: s.quadros&&s.quadros.tras?s.quadros.tras.em:0, vozRetorno: !!s.vozRetorno, conversa: conversaDe(s), motorista: motoristaJson(s), agora: Date.now() });
+    return json(res, 200, { localizacao: s.localizacao, ultimaAtividadeMotorista: s.ultimaAtividadeMotorista||0, quadroFrenteEm: s.quadros&&s.quadros.frente?s.quadros.frente.em:0, quadroTrasEm: s.quadros&&s.quadros.tras?s.quadros.tras.em:0, vozRetorno: !!s.vozRetorno, conversa: (() => { recalcAutomatico(s,false); const c=conversaDe(s); return { modo:c.modo, selecionadoId:c.selecionadoId, selecionadoNome:c.selecionadoNome, automatico:c.automatico!==false }; })(), motorista: motoristaJson(s), agora: Date.now() });
   }
   if (u.pathname === '/frame' && req.method === 'POST') {
     const sala = salaValida(u.searchParams.get('sala'),
@@ -534,8 +608,10 @@ const server = http.createServer(async (req, res) => {
     const b = await lerBody(req);
     const s = salaValida(b.sala, b.senha, true);
     if (!s) return recusar(res, b.sala, b.senha);
-    if (typeof b.vozRetorno === 'boolean') s.vozRetorno = b.vozRetorno;
-    aplicarConversa(s, b.modo, b.selecionadoId, b.selecionadoNome);
+    aplicarConversa(s, b.modo, b.selecionadoId, b.selecionadoNome,
+      typeof b.automatico === 'boolean' ? b.automatico : false);
+    if (b.automatico !== true && typeof b.vozRetorno === 'boolean')
+      s.vozRetorno = b.vozRetorno;
     return json(res, 200, presencaJson(s));
   }
   // v4.4.26 REVOGAR LINK: so quem tem sala+senha atuais revoga.
@@ -582,6 +658,10 @@ const server = http.createServer(async (req, res) => {
     // OFFLINE aguardando reconexao automatica.
     if (b.motivo === 'desconectado_com_senha') {
       s.desconectadoEm = Date.now();
+      s.conversa = { modo: 'privado', selecionadoId: '', selecionadoNome: '',
+        atualizadoEm: Date.now(), automatico: true, pessoasAplicadas: 0,
+        candidata: '', candidataDesde: 0 };
+      s.vozRetorno = false; s.espectadores.clear();
       s.fraseAdministrador = String(b.fraseAdministrador || '')
         .replace(/[\r\n\t]/g, ' ').slice(0, 240);
     }

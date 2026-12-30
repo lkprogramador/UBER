@@ -219,8 +219,8 @@
     </section>
     <section class="card">
       <h2>Conversa</h2>
-      <div id="conversaEstado">🔒 Privado — aguardando o motorista escolher com quem conversar</div>
-      <div class="dica">Use <b>Ouvir</b> para escutar o carro e <b>Falar</b> para falar com o motorista (quando ele liberar). Conversa privada: só a pessoa escolhida pelo motorista escuta.</div>
+      <div id="conversaEstado">🤖 Automático — uma pessoa: privado; mais de uma: canal aberto</div>
+      <div class="dica">Monitorando: vídeo, <b>Ouvir</b> e localização em tempo real. <b>Falar</b> só com o aplicativo do motorista ativo. Uma pessoa = túnel privado; mais de uma = canal aberto para todos; fora do túnel, a pessoa continua monitorando vídeo e localização.</div>
     </section>
     <section class="card">
       <h2>Câmera</h2>
@@ -319,7 +319,7 @@ async function buscarLocalizacao() {
       const j = await r.json();
       aplicarMotorista(j.motorista);
       if (j.localizacao) {
-        const {lat, lon, quando, rua, precisao, velocidade, zonaDirecao, redeTipo, operadora, sinalNivel, sinalDbm, fpsUpload, kbpsUpload, limitacao} = j.localizacao;
+        const {lat, lon, quando, rua, precisao, velocidade, zonaDirecao, redeTipo, operadora, sinalNivel, sinalDbm, fpsUpload, kbpsUpload, limitacao, autoRotulo} = j.localizacao;
         // Rua de verdade ou coordenadas precisas; nunca "buscando"
         // se ja existe posicao. Posicao velha mostra a idade.
         const idadeSeg = Math.max(0, Math.round((Date.now()-quando)/1000));
@@ -360,14 +360,14 @@ async function buscarLocalizacao() {
           +(nivelTxt?' • sinal '+nivelTxt+' ('+sinalNivel+'/4'+(sinalDbm?' • '+sinalDbm+' dBm':'')+')':'')
           +(kbpsUpload?' • envio '+Math.round(kbpsUpload)+' kbps'+(fpsUpload?' • '+Number(fpsUpload).toFixed(0)+' fps':''):'')
           +(limitacao&&limitacao!=='none'?' • limite: '+limitacao:'')
-          +' • GPS ±'+(precisao||'?')+'m • há '+idadeSeg+'s';
+          +(autoRotulo?' • '+autoRotulo:'')+' • GPS ±'+(precisao||'?')+'m • há '+idadeSeg+'s';
         locEl.innerHTML = '📍 Localização precisa ±'+(precisao||'?')+'m ('+hora+', há '+idadeSeg+'s): '
           + '<a target="_blank" href="https://www.google.com/maps?q='
           + lat + ',' + lon + '">abrir no mapa</a>';
       }
     }
   } catch (e) {}
-  if (!linkRevogado) setTimeout(buscarLocalizacao, 3000);
+  if (!linkRevogado) setTimeout(buscarLocalizacao, 2000);
 }
 async function buscarDownloads(){try{const r=await fetch('/segmentos?sala='+encodeURIComponent(sala)+'&senha='+encodeURIComponent(senha));if(!r.ok)return;const j=await r.json();const el=document.getElementById('listaDownloads');if(!j.segmentos||!j.segmentos.length){el.textContent='Nenhum segmento ainda';return;}el.innerHTML=j.segmentos.map(s=>'<a download href="/segmento?sala='+encodeURIComponent(sala)+'&senha='+encodeURIComponent(senha)+'&id='+encodeURIComponent(s.id)+'">'+(s.camera==='tras'?'Traseira':'Frontal')+' • '+new Date(s.quando).toLocaleTimeString('pt-BR')+' • '+(s.bytes/1048576).toFixed(1)+' MB</a>').join('');}catch(e){}}
 buscarDownloads();setInterval(buscarDownloads,15000);
@@ -391,25 +391,28 @@ document.getElementById('nomeSalvar').onclick = ()=>{
 };
 if(!meuNome) pedirNome();
 // v1.0.28 estado da conversa vindo do servidor (heartbeat):
-let conversaModo='privado', conversaSelId='', conversaSelNome=''; // v1.0.41 padrao PRIVADO
+let conversaModo='privado', conversaSelId='', conversaSelNome='', conversaAutomatico=true; // v1.0.42 automatico
 let podeFalarEu=false, podeOuvirEu=false;
 function aplicarConversa(j){
   if(!j) return;
   if(j.conversa){ conversaModo=j.conversa.modo==='todos'?'todos':'privado';
     conversaSelId=j.conversa.selecionadoId||'';
-    conversaSelNome=j.conversa.selecionadoNome||''; }
+    conversaSelNome=j.conversa.selecionadoNome||'';
+    conversaAutomatico=j.conversa.automatico!==false; }
   if(j.voce){ podeFalarEu=!!j.voce.podeFalar; podeOuvirEu=!!j.voce.podeOuvirMotorista; }
   const el=document.getElementById('conversaEstado');
   if(conversaModo==='privado'){
     el.classList.add('privado');
     el.textContent = podeOuvirEu
-      ? '🔒 Privado com você — ninguém mais escuta'
+      ? (conversaAutomatico?'🤖 Automático — 🔒 Túnel privado com você (o resto só monitora)':'🔒 Túnel privado com você (o resto só monitora)')
       : conversaSelNome
-        ? '🔒 Privado com '+conversaSelNome+' — você só assiste'
-        : '🔒 Privado — aguardando o motorista escolher com quem conversar (você só assiste)';
+        ? '🔒 Túnel privado com '+conversaSelNome+' — você continua monitorando vídeo e localização'
+        : '🤖 Automático — aguardando entrar (1 pessoa = túnel privado, 2+ = todos)';
   }else{
     el.classList.remove('privado');
-    el.textContent='🔊 Canal aberto — todos ouvem todos';
+    el.textContent=conversaAutomatico
+      ? '🤖 Automático — 🔊 Canal aberto (mais de uma pessoa: todos ouvem todos)'
+      : '🔊 Canal aberto — todos ouvem todos';
   }
   if(!podeFalarEu && typeof falando!=='undefined' && falando){
     falando=false;
@@ -455,7 +458,7 @@ async function presenca(){
       document.getElementById('assistindo').textContent='👁 '+n+(n===1?' pessoa assistindo agora':' pessoas assistindo agora');
       document.getElementById('assistindoTela').textContent=n+(n===1?' assistindo':' assistindo');}
   }catch(e){}
-  if (!linkRevogado) setTimeout(presenca,3000);
+  if (!linkRevogado) setTimeout(presenca,2000);
 }
 
 // ---------- fallback JPEG + áudio ADPCM (código antigo, intacto) ----------
@@ -873,7 +876,7 @@ document.getElementById('btnDownloads').onclick=async()=>{ // v1.0.35 ultimos 60
 botao.onclick=async()=>{
  if(!podeOuvirEu){
    const el=document.getElementById('conversaEstado');
-   el.textContent=conversaSelNome?'🔒 Conversa privada com '+conversaSelNome+' — você vê, mas não escuta':'🔒 Privado — aguardando o motorista escolher com quem conversar';
+   el.textContent=conversaSelNome?'🔒 Conversa privada com '+conversaSelNome+' — você vê, mas não escuta':'🤖 Automático — uma pessoa: privado; mais de uma: canal aberto';
    return;
  }
  if(ouvindo){ouvindo=false;aplicarAudioWebrtc();
@@ -919,7 +922,7 @@ btnFalar.onclick=async()=>{
  if(!podeFalarEu){
    const el=document.getElementById('conversaEstado');
    el.textContent = conversaModo==='privado'
-     ? (conversaSelNome?'🔒 Privado com '+conversaSelNome+' — Falar bloqueado para você':'🔒 Privado — aguardando o motorista escolher com quem conversar')
+     ? (conversaSelNome?'🔒 Privado com '+conversaSelNome+' — Falar bloqueado para você':'🤖 Automático — uma pessoa: privado; mais de uma: canal aberto')
      : '🔇 O motorista ainda não liberou a voz de quem assiste';
    pintarFalar(); return;
  }
