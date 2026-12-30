@@ -506,7 +506,7 @@ async function buscarAudio(){
     const amostras=decodificarAdpcm(p.slice(11),pred,p[8]);
     const buf=audioCtx.createBuffer(1,amostras.length,taxa||16000);buf.copyToChannel(amostras,0);
     const fonte=audioCtx.createBufferSource();fonte.buffer=buf;
-    const ganho=audioCtx.createGain();ganho.gain.value=1.0; // v1.0.34 fonte ja amplificada no celular
+    const ganho=audioCtx.createGain();ganho.gain.value=2.2; // v1.0.37 reforco maximo de reproducao (mic baixo)
     const comp=audioCtx.createDynamicsCompressor();
     fonte.connect(ganho);ganho.connect(comp);comp.connect(audioCtx.destination);
     if(proximoAudio<audioCtx.currentTime+0.05||proximoAudio>audioCtx.currentTime+0.9)proximoAudio=audioCtx.currentTime+0.12;
@@ -530,6 +530,27 @@ let room = null, conectandoLK = false, tentativasLK = 0;
 let timerRetryLK = null, timerSemVideo = null, qualidadeLK = '';
 const audiosWebrtc = [];
 const audioPorTrilha = new Map(); // sid -> elemento (UM so por trilha, anti-eco)
+const trilhasAudio = new Map(); // sid -> {track, identidade}
+const reforcoAudio = new Map(); // sid -> {src, ganho} v1.0.37 volume maximo
+function garantirReforco(sid){
+  // v1.0.37 'audio do mic muito baixo': voz do MOTORISTA passa por
+  // WebAudio ganho 2,2x + compressor (elemento fica mudo p/ nao dobrar).
+  const info = trilhasAudio.get(sid);
+  if(!info || info.identidade!=='motorista') return false;
+  if(reforcoAudio.has(sid)) return true;
+  try{
+    audioCtx = audioCtx || new (window.AudioContext||window.webkitAudioContext)();
+    const src = audioCtx.createMediaStreamSource(
+      new MediaStream([info.track.mediaStreamTrack]));
+    const ganho = audioCtx.createGain(); ganho.gain.value = 0;
+    const comp = audioCtx.createDynamicsCompressor();
+    comp.threshold.value=-18; comp.ratio.value=8;
+    comp.attack.value=0.003; comp.release.value=0.25;
+    src.connect(ganho); ganho.connect(comp); comp.connect(audioCtx.destination);
+    reforcoAudio.set(sid,{src,ganho});
+    return true;
+  }catch(e){ return false; }
+}
 function agendarRetryLK(ms){
   clearTimeout(timerRetryLK);
   timerRetryLK = setTimeout(()=>{ if (modo !== 'webrtc') tentarLiveKit(); }, ms);
@@ -554,12 +575,18 @@ function aplicarAudioWebrtc(){
   videoWebrtc.muted = true;
   const vt2=document.getElementById('videoTras'); if(vt2) vt2.muted = true;
   if (ouvirAgora) videoWebrtc.play().catch(()=>{});
-  for (const el of audiosWebrtc) {
-    el.muted = !ouvirAgora;
+  for (const [sid, el] of audioPorTrilha) {
+    const info = trilhasAudio.get(sid);
+    const ehMotorista = info && info.identidade==='motorista';
+    const comReforco = ehMotorista && ouvirAgora && garantirReforco(sid);
+    if (reforcoAudio.has(sid)) {
+      // reforco so com Ouvir ligado e permissao (privado = silencio)
+      reforcoAudio.get(sid).ganho.gain.value = ouvirAgora ? 2.2 : 0;
+      if (ouvirAgora && audioCtx) audioCtx.resume().catch(()=>{});
+    }
+    el.muted = !ouvirAgora || comReforco || (ehMotorista && reforcoAudio.has(sid));
     el.volume = 1;
-    // Desmutar elemento pausado nao toca: play explicito (bug do
-    // audio mudo ao tocar no botao).
-    if (ouvirAgora) el.play().catch(()=>{});
+    if (ouvirAgora && !el.muted) el.play().catch(()=>{});
   }
   rotuloBotao();
 }
@@ -616,7 +643,7 @@ async function conectarLiveKit(url, token){
     // AEC ligado (sem eco), mono 48kHz alta qualidade.
     // v1.0.34 som ESTEREO SEM FILTRO amplificado: nenhum
     // processamento no microfone de quem assiste/fala.
-    audioCaptureDefaults: { echoCancellation: false, noiseSuppression: false,
+    audioCaptureDefaults: { echoCancellation: false, noiseSuppression: true, // v1.0.37 filtro de ruido
       autoGainControl: false, channelCount: { ideal: 2 }, sampleRate: 48000 },
     publishDefaults: { dtx: false, red: true,
       audioPreset: (LK.AudioPresets && LK.AudioPresets.musicHighQuality) || undefined } });
@@ -662,14 +689,19 @@ async function conectarLiveKit(url, token){
         document.body.appendChild(el); audiosWebrtc.push(el);
         audioPorTrilha.set(track.sid, el);
       }
+      trilhasAudio.set(track.sid,{track, identidade});
       el.muted = !(ouvindo && podeOuvirEu);
       if (ouvindo && podeOuvirEu) { novaRoom.startAudio().catch(()=>{});
-        el.play().catch(()=>{}); }
+        aplicarAudioWebrtc(); }
       rotuloBotao();
     }
   });
   novaRoom.on(LK.RoomEvent.TrackUnsubscribed, (track) => {
     try { track.detach(); } catch(e){}
+    const ref = reforcoAudio.get(track.sid);
+    if (ref) { try{ref.src.disconnect(); ref.ganho.disconnect();}catch(e){}
+      reforcoAudio.delete(track.sid); }
+    trilhasAudio.delete(track.sid);
     const el = audioPorTrilha.get(track.sid);
     if (el) { el.remove(); audioPorTrilha.delete(track.sid);
       const i = audiosWebrtc.indexOf(el); if (i>=0) audiosWebrtc.splice(i,1); }
@@ -848,6 +880,8 @@ botao.onclick=async()=>{
  if(ouvindo){ouvindo=false;aplicarAudioWebrtc();
    if(audioCtx)await audioCtx.suspend();rotuloBotao();return;}
  ouvindo=true;rotuloBotao();
+ try{ audioCtx=audioCtx||new(window.AudioContext||window.webkitAudioContext)();
+   await audioCtx.resume(); }catch(e){}
  if(room){ aplicarAudioWebrtc();
    try{ await room.startAudio(); }catch(e){}
    aplicarAudioWebrtc(); }
