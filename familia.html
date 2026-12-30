@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>💗 Me Monitora — Família ao vivo</title>
+<title>Me Monitora — Família ao vivo</title>
 <style>
   /* Tela só com: imagem grande, localização, data/hora e botão de áudio. */
   html,body{height:100%}
-  body{margin:0;background:#000;color:#fff;font-family:system-ui,Arial,sans-serif;overflow:hidden}
+  *{font-weight:800!important;box-sizing:border-box} body{margin:0;background:#000;color:#fff;font-family:system-ui,Arial,sans-serif;overflow:hidden}
   header,#loc,.texto-extra{display:none}
   #palco{position:fixed;inset:0;background:#000}
   #video,#videoWebrtc{width:100%;height:100%;background:#000;object-fit:cover;display:block}
@@ -18,6 +18,15 @@
   button{position:fixed;left:14px;right:14px;bottom:14px;z-index:2;background:#e91e63;color:#fff;border:0;border-radius:14px;
     padding:16px 22px;font-size:18px;font-weight:700;width:calc(100% - 28px);
     margin:0}
+
+  #videoTras{cursor:pointer;box-shadow:0 8px 30px rgba(0,0,0,.7)}
+  #videoWebrtc{cursor:pointer}
+  .grande{inset:0!important;width:100%!important;height:100%!important;aspect-ratio:auto!important;border:0!important;border-radius:0!important;z-index:1!important}
+  .pequena{position:absolute!important;right:12px!important;top:64px!important;left:auto!important;width:38%!important;height:auto!important;aspect-ratio:16/9!important;border:3px solid #e53935!important;border-radius:16px!important;z-index:3!important}
+  #legenda{bottom:92px;background:rgba(10,10,12,.92);border-top:0;border-radius:18px 18px 0 0;backdrop-filter:blur(8px);font-size:clamp(15px,4.4vw,19px);line-height:1.32;max-height:38vh;overflow:hidden;overflow-wrap:anywhere}
+  #legenda .linha{display:flex;gap:8px;align-items:flex-start;margin:3px 0}
+  #zonaDestaque{font-size:clamp(20px,6vw,26px);color:#ff5252}
+  #downloads{position:absolute;left:12px;top:112px;z-index:5;background:rgba(10,10,12,.92);border:2px solid #e53935;border-radius:16px;padding:10px 12px;max-width:62vw;max-height:34vh;overflow:auto;font-size:15px;line-height:1.35} #downloads a{display:block;color:#fff;text-decoration:underline;margin:6px 0} #trocarDica{position:absolute;right:12px;top:calc(64px + 38vw*9/16 + 8px);z-index:4;background:rgba(0,0,0,.75);padding:5px 10px;border-radius:999px;font-size:13px;font-weight:700}
 </style>
 <!-- LiveKit JS client oficial, versão fixada (2.26.3, atual em 2026-12-28).
      Se o CDN falhar, a página cai sozinha para o modo imagem (JPEG). -->
@@ -31,13 +40,22 @@
 <div id="palco">
   <video id="videoWebrtc" autoplay playsinline muted style="display:none"></video>
   <video id="videoTras" autoplay playsinline muted style="display:none;position:absolute;right:12px;top:12px;width:38%;height:auto;aspect-ratio:16/9;border:3px solid #e91e63;border-radius:16px;object-fit:cover;z-index:3"></video>
-  <div id="rotuloTras" style="display:none;position:absolute;right:12px;top:calc(12px + 38vw*9/16);z-index:3;background:#ad1457;color:#fff;padding:4px 12px;border-radius:999px;font-weight:700">📷 Traseira (rua)</div>
-  <div style="position:absolute;left:12px;top:12px;z-index:3;background:#ad1457;color:#fff;padding:6px 14px;border-radius:999px;font-weight:700">💗 Me Monitora • frontal</div>
+  <div id="rotuloTras" style="display:none;position:absolute;right:12px;top:calc(12px + 38vw*9/16);z-index:3;background:#ad1457;color:#fff;padding:4px 12px;border-radius:999px;font-weight:700">Traseira (rua) — tocar</div>
+  <div id="rotuloGrande" style="position:absolute;left:12px;top:12px;z-index:4;background:#c62828;color:#fff;padding:6px 14px;border-radius:999px;font-weight:700">Me Monitora • frontal</div>
   <img id="video" alt="Vídeo do carro">
   <div id="ultimaAtualizacao" style="position:absolute;left:0;right:0;top:56px;z-index:4;background:rgba(0,0,0,.78);padding:8px 14px;font-size:17px;font-weight:700">⏳ Buscando última atualização…</div>
   <img id="ultimoFrente" alt="Última imagem frontal" style="display:none;position:absolute;left:12px;bottom:190px;width:44%;border:3px solid #ffc107;border-radius:14px;z-index:3">
   <img id="ultimoTras" alt="Última imagem traseira" style="display:none;position:absolute;right:12px;bottom:190px;width:44%;border:3px solid #ffc107;border-radius:14px;z-index:3">
-  <div id="legenda">📍 <span id="rua">Rua atual: buscando GPS</span><br>🧭 <span id="zonaDirecao">Zona: buscando…</span><br>🕐 <span id="relogio">--/--/---- --:--:--</span> <span id="qualidade"></span><br>👁 <span id="assistindoTela">0 assistindo</span> &nbsp;•&nbsp; 🚗 <span id="velocidade">-- km/h</span></div>
+  <div id="downloads">⬇️ Segmentos de 30s<div id="listaDownloads">Buscando…</div></div>
+  <div id="trocarDica">Toque no quadro menor para trocar</div>
+  <div id="legenda">
+    <div class="linha"><span>🧭</span><span id="zonaDestaque">Zona: buscando…</span></div>
+    <div class="linha"><span>📍</span><span id="rua">Rua atual: buscando GPS</span></div>
+    <div class="linha"><span>🏘️</span><span id="bairroCidade">Bairro: buscando…</span></div>
+    <div class="linha"><span>➡️</span><span id="sentido">Sentido: buscando…</span></div>
+    <div class="linha"><span>🕐</span><span id="relogio">--/--/---- --:--:--</span><span>•</span><span>👁 <span id="assistindoTela">0 assistindo</span></span><span>•</span><span>🚗 <span id="velocidade">-- km/h</span></span></div>
+    <span id="zonaDirecao" style="display:none"></span><span id="qualidade"></span>
+  </div>
 </div>
 <div id="revogado" style="display:none;position:fixed;inset:0;z-index:5;background:#000;color:#fff;text-align:center;padding:20vh 24px 0">
   <div style="font-size:64px">🚫</div>
@@ -117,8 +135,12 @@ async function buscarLocalizacao() {
         else{ua.textContent='🟢 Última atualização: '+quandoTxt+' (há '+idadeSeg+'s) • precisão ±'+(precisao||'?')+'m';ua.style.background='rgba(0,0,0,.78)';}
         // v4.4.33: zona atual (norte/sul/leste/oeste/cidade) e
         // lado do deslocamento, p/ saber p/ onde ir.
-        document.getElementById('zonaDirecao').textContent =
-          zonaDirecao || 'Zona: aguardando o aplicativo atualizar';
+        const zd=zonaDirecao||'';
+        document.getElementById('zonaDirecao').textContent=zd;
+        const mz=zd.match(/Zona:\s*([^.]+)/), mb=zd.match(/Bairro:\s*([^.]+)/), mc=zd.match(/Cidade:\s*([^.]+)/), ms=zd.match(/Lado do deslocamento:\s*(.+)$/);
+        document.getElementById('zonaDestaque').textContent=mz?mz[1].trim():'Zona: aguardando GPS';
+        document.getElementById('bairroCidade').textContent='Bairro: '+(mb?mb[1].trim():'—')+(mc?' • '+mc[1].trim():'');
+        document.getElementById('sentido').textContent='Sentido: '+(ms?ms[1].trim():'—');
         // Velocidade em tempo real do GPS do carro (m/s -> km/h).
         // Sem leitura (-1) ou posicao velha: "-- km/h"; parado: 0.
         const velEl = document.getElementById('velocidade');
@@ -135,6 +157,8 @@ async function buscarLocalizacao() {
   } catch (e) {}
   if (!linkRevogado) setTimeout(buscarLocalizacao, 3000);
 }
+async function buscarDownloads(){try{const r=await fetch('/segmentos?sala='+encodeURIComponent(sala)+'&senha='+encodeURIComponent(senha));if(!r.ok)return;const j=await r.json();const el=document.getElementById('listaDownloads');if(!j.segmentos||!j.segmentos.length){el.textContent='Nenhum segmento ainda';return;}el.innerHTML=j.segmentos.map(s=>'<a download href="/segmento?sala='+encodeURIComponent(sala)+'&senha='+encodeURIComponent(senha)+'&id='+encodeURIComponent(s.id)+'">'+(s.camera==='tras'?'Traseira':'Frontal')+' • '+new Date(s.quando).toLocaleTimeString('pt-BR')+' • '+(s.bytes/1048576).toFixed(1)+' MB</a>').join('');}catch(e){}}
+buscarDownloads();setInterval(buscarDownloads,15000);
 const viewerId = Math.random().toString(36).slice(2) + Date.now().toString(36);
 async function presenca(){
   if (linkRevogado) return;
@@ -358,6 +382,22 @@ setInterval(()=>{ // indicador de resolução/qualidade do WebRTC
   }
 }, 2000);
 
+
+// Troca frontal/traseira: toque no quadro menor amplia; toque no grande volta.
+let traseiraGrande=false;
+function aplicarTroca(){
+  const vt=document.getElementById('videoTras');
+  videoWebrtc.classList.toggle('grande',!traseiraGrande);
+  videoWebrtc.classList.toggle('pequena',traseiraGrande);
+  vt.classList.toggle('grande',traseiraGrande);
+  vt.classList.toggle('pequena',!traseiraGrande);
+  document.getElementById('rotuloGrande').textContent='Me Monitora • '+(traseiraGrande?'traseira (rua)':'frontal');
+  document.getElementById('rotuloTras').textContent=traseiraGrande?'Frontal — tocar':'Traseira (rua) — tocar';
+  document.getElementById('rotuloTras').style.top='calc(64px + 38vw*9/16 - 34px)';
+}
+document.getElementById('videoTras').addEventListener('click',()=>{traseiraGrande=!traseiraGrande;aplicarTroca();});
+videoWebrtc.addEventListener('click',()=>{if(traseiraGrande){traseiraGrande=false;aplicarTroca();}});
+aplicarTroca();
 // ---------- botão de áudio (serve para os dois modos) ----------
 // v4.4.23 modo noturno na pagina: mede o brilho medio do video a
 // cada 2s e realca sozinho no escuro (celular comum nao tem

@@ -26,6 +26,7 @@ function hashSenha(senha) {
 // v1.0.12 ultimos dados persistidos em disco (sobrevive reinicio/
 // queda/celular perdido): senha so como hash, localizacao e ultimo
 // quadro frontal/traseira (base64). Revogar apaga.
+const DIR_SEGMENTOS = process.env.SEGMENTOS_DIR || path.join(__dirname,'segmentos-temp');
 const ARQ_ULTIMOS = process.env.ULTIMOS_ARQUIVO || path.join(__dirname,'dados-ultimos.json');
 let persistTimer=null;
 function persistir(){
@@ -334,6 +335,52 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(200,{'Content-Type':'image/jpeg','Cache-Control':'no-store','X-Quadro-Em':String(q.em)});
     return res.end(q.jpg);
   }
+
+  // v1.0.15 segmentos 30s temporarios p/ download protegido.
+  // Arquivo em disco efemero, lista/download so com sala+senha,
+  // ultimos 4 por camera, expira 24h. Drive segue arquivo principal.
+  if (u.pathname === '/segmento' && req.method === 'POST') {
+    const salaNome=u.searchParams.get('sala'), senha=u.searchParams.get('senha');
+    const sala=salaValida(salaNome,senha,true);
+    if(!sala) return recusar(res,salaNome,senha);
+    const cam=u.searchParams.get('camera')==='tras'?'tras':'frente';
+    const nome=String(u.searchParams.get('nome')||'segmento.mp4').replace(/[^A-Za-z0-9._-]/g,'_').slice(0,120);
+    const id=Date.now().toString(36)+'-'+crypto.randomBytes(6).toString('hex');
+    const dir=path.join(DIR_SEGMENTOS,hashSenha(salaNome).slice(0,24));
+    try{fs.mkdirSync(dir,{recursive:true});}catch(e){}
+    const arq=path.join(dir,id+'.mp4'); const out=fs.createWriteStream(arq);
+    let total=0, grande=false;
+    req.on('data',(c)=>{total+=c.length; if(total>25*1024*1024){grande=true;req.destroy();} else out.write(c);});
+    req.on('end',()=>{out.end(()=>{ if(grande){try{fs.unlinkSync(arq)}catch(e){} return json(res,413,{erro:'segmento grande'});}
+      if(!sala.segmentos)sala.segmentos=[];
+      sala.segmentos.push({id,camera:cam,nome,quando:Number(u.searchParams.get('quando'))||Date.now(),bytes:total,arq});
+      const corte=Date.now()-24*3600*1000;
+      for(const sgm of sala.segmentos.filter(x=>x.quando<corte)){try{fs.unlinkSync(sgm.arq)}catch(e){}}
+      sala.segmentos=sala.segmentos.filter(x=>x.quando>=corte);
+      for(const c2 of ['frente','tras']){const lista=sala.segmentos.filter(x=>x.camera===c2).sort((a,b2)=>b2.quando-a.quando);
+        for(const velho of lista.slice(4)){try{fs.unlinkSync(velho.arq)}catch(e){} sala.segmentos=sala.segmentos.filter(x=>x!==velho);}}
+      sala.ultimaAtividadeMotorista=Date.now();
+      json(res,200,{ok:true,id,camera:cam,bytes:total});});});
+    return;
+  }
+  if (u.pathname === '/segmentos' && req.method === 'GET') {
+    const sala=salaValida(u.searchParams.get('sala'),u.searchParams.get('senha'),false);
+    if(!sala) return recusar(res,u.searchParams.get('sala'),u.searchParams.get('senha'));
+    const corte=Date.now()-24*3600*1000;
+    const lista=(sala.segmentos||[]).filter(x=>x.quando>=corte&&fs.existsSync(x.arq))
+      .sort((a,b2)=>b2.quando-a.quando).slice(0,8)
+      .map(x=>({id:x.id,camera:x.camera,nome:x.nome,quando:x.quando,bytes:x.bytes}));
+    return json(res,200,{segmentos:lista});
+  }
+  if (u.pathname === '/segmento' && req.method === 'GET') {
+    const sala=salaValida(u.searchParams.get('sala'),u.searchParams.get('senha'),false);
+    if(!sala) return recusar(res,u.searchParams.get('sala'),u.searchParams.get('senha'));
+    const sgm=(sala.segmentos||[]).find(x=>x.id===u.searchParams.get('id'));
+    if(!sgm||!fs.existsSync(sgm.arq)) return json(res,404,{erro:'segmento nao encontrado'});
+    res.writeHead(200,{'Content-Type':'video/mp4','Content-Length':fs.statSync(sgm.arq).size,
+      'Content-Disposition':'attachment; filename="'+sgm.nome+'"','Cache-Control':'no-store'});
+    return fs.createReadStream(sgm.arq).pipe(res);
+  }
   if (u.pathname === '/audio' && req.method === 'POST') {
     const sala = salaValida(u.searchParams.get('sala'),
       u.searchParams.get('senha'), true);
@@ -415,7 +462,7 @@ const server = http.createServer(async (req, res) => {
       for (const c of existente.clientes) { try { c.socket.end(); } catch(e){} }
       salas.delete(sala);
     }
-    revogadas.set(sala, { senhaHash: hashSenha(senha), quando: Date.now() }); persistir();
+    revogadas.set(sala, { senhaHash: hashSenha(senha), quando: Date.now() }); try{fs.rmSync(path.join(DIR_SEGMENTOS,hashSenha(sala).slice(0,24)),{recursive:true,force:true});}catch(e){} persistir();
     apagarSalaLiveKit(sala); // melhor esforco, nao bloqueia a resposta
     return json(res, 200, { ok: true, revogado: true });
   }
