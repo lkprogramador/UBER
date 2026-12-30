@@ -646,7 +646,7 @@ async function conectarLiveKit(url, token){
     audioCaptureDefaults: { echoCancellation: true, noiseSuppression: true, // v1.0.39 eco+ruido
       autoGainControl: true, channelCount: { ideal: 1 }, sampleRate: 48000 }, // v1.0.39 ganho automatico LIGADO: voz de quem fala chega ALTA no carro (antes desligado = motorista nao escutava); mono evita cancelamento de fase
     publishDefaults: { dtx: false, red: true,
-      audioPreset: (LK.AudioPresets && LK.AudioPresets.musicHighQuality) || undefined } });
+      audioPreset: (LK.AudioPresets && (LK.AudioPresets.speech || LK.AudioPresets.musicHighQuality)) || undefined } }); // v1.0.43 preset fala foco voz
   room = novaRoom;
   novaRoom.on(LK.RoomEvent.TrackPublished, (pub, participant) => {
     try {
