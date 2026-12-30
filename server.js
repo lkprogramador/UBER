@@ -279,8 +279,11 @@ const server = http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://x');
   if (req.method === 'OPTIONS') return json(res, 200, {});
   if (u.pathname === '/' || u.pathname === '/familia.html') {
+    // v1.0.31 dashboard Me Monitora: no-store p/ a familia pegar a
+    // pagina nova na hora, sem cache velho no navegador.
     const html = fs.readFileSync(path.join(__dirname, 'familia.html'));
-    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8',
+      'Cache-Control': 'no-store' });
     return res.end(html);
   }
   // Token LiveKit: motorista (publica câmera+áudio, pode criar a sala

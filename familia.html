@@ -2,104 +2,259 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#070708">
+<meta name="description" content="Me Monitora — plataforma de monitoramento ao vivo: câmeras, áudio e localização em tempo real para a família acompanhar quem dirige.">
 <title>Me Monitora — Família ao vivo</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 110'%3E%3Cpath d='M50 4 L92 16 V52 C92 80 74 96 50 106 C26 96 8 80 8 52 V16 Z' fill='%23101013' stroke='%23e53935' stroke-width='7'/%3E%3Crect x='23' y='40' width='54' height='35' rx='9' fill='%23f5f5f7'/%3E%3Ccircle cx='50' cy='57' r='11' fill='%23e53935'/%3E%3C/svg%3E">
 <style>
-  /* Tela só com: imagem grande, localização, data/hora e botão de áudio. */
+  :root{--bg:#070708;--panel:#121215;--panel2:#1a1a1f;--borda:#26262d;--vermelho:#e53935;--vermelho2:#c62828;--verde:#00e676;--texto:#f5f5f7;--muted:#a7a7b3}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
   html,body{height:100%}
-  *{font-weight:800!important;box-sizing:border-box} body{margin:0;background:#000;color:#fff;font-family:system-ui,Arial,sans-serif;overflow:hidden}
-  header,#loc,.texto-extra{display:none}
-  #palco{position:fixed;left:0;right:0;top:0;bottom:calc(68px + env(safe-area-inset-bottom));background:#000}
-  #barra{position:fixed;left:0;right:0;bottom:0;min-height:68px;background:rgba(0,0,0,.96);display:flex;align-items:center;justify-content:space-between;gap:6px;padding:8px 8px calc(8px + env(safe-area-inset-bottom));z-index:8;box-sizing:border-box}
+  body{margin:0;color:var(--texto);font-family:system-ui,-apple-system,"Segoe UI",Arial,sans-serif;
+    background:radial-gradient(900px 420px at 15% -10%,rgba(229,57,53,.16),transparent 60%),
+               radial-gradient(700px 380px at 100% 0%,rgba(229,57,53,.08),transparent 55%),var(--bg);
+    display:grid;grid-template-rows:auto minmax(0,1fr) auto;height:100dvh;overflow:hidden}
+  button{font-family:inherit;cursor:pointer}
+  /* ---------- topo / marca ---------- */
+  header.topo{display:flex;align-items:center;gap:12px;padding:10px 16px;
+    background:rgba(10,10,12,.88);border-bottom:1px solid var(--borda);backdrop-filter:blur(10px);z-index:10}
+  .logo{width:44px;height:48px;flex:0 0 auto;filter:drop-shadow(0 4px 14px rgba(229,57,53,.35))}
+  .marca{min-width:0}
+  .wordmark{font-size:24px;font-weight:900;letter-spacing:1.5px;line-height:1;white-space:nowrap}
+  .wordmark .me{color:#fff}.wordmark .monitora{color:var(--vermelho)}
+  .slogan{font-size:11px;font-weight:700;letter-spacing:2.2px;text-transform:uppercase;color:var(--muted);margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .topo-direita{margin-left:auto;display:flex;align-items:center;gap:10px;flex:0 0 auto}
+  #relogioTopo{font-size:15px;font-weight:800;color:var(--muted);font-variant-numeric:tabular-nums}
+  #quemSou{background:var(--panel2);color:var(--texto);border:1px solid var(--borda);border-radius:999px;
+    padding:9px 14px;font-size:14px;font-weight:800;max-width:180px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .pill{display:inline-flex;align-items:center;gap:8px;border-radius:999px;padding:9px 14px;
+    font-size:13px;font-weight:900;letter-spacing:1.2px;border:2px solid}
+  .pill .ponto{width:10px;height:10px;border-radius:50%;background:currentColor}
+  .pill.aovivo{color:var(--verde);border-color:var(--verde);background:rgba(0,230,118,.08)}
+  .pill.aovivo .ponto{animation:pulso 1.6s infinite}
+  .pill.conectando,.pill.aguardando{color:#ffb300;border-color:#ffb300;background:rgba(255,179,0,.08)}
+  .pill.revogado{color:var(--vermelho);border-color:var(--vermelho);background:rgba(229,57,53,.1)}
+  @keyframes pulso{0%{box-shadow:0 0 0 0 rgba(0,230,118,.55)}70%{box-shadow:0 0 0 9px rgba(0,230,118,0)}100%{box-shadow:0 0 0 0 rgba(0,230,118,0)}}
+  /* ---------- dashboard ---------- */
+  main.dashboard{display:grid;grid-template-columns:minmax(0,1fr) 352px;gap:14px;padding:14px;min-height:0}
+  #palco{position:relative;background:#000;border:1px solid var(--borda);border-radius:20px;overflow:hidden;
+    box-shadow:0 18px 50px rgba(0,0,0,.55);min-height:0}
   #video,#videoWebrtc{width:100%;height:100%;background:#000;object-fit:cover;display:block}
-  #legenda{position:absolute;left:0;right:0;bottom:92px;background:rgba(0,0,0,.72);
-    border-top:3px solid #e91e63;padding:10px 14px;font-size:19px;font-weight:700;line-height:1.35}
-  #qualidade{display:none}
-  a{color:#f48fb1}
-  #ouvir{position:static;margin-left:auto;background:rgba(0,0,0,.65);color:#fff;border:2px solid rgba(255,255,255,.7);border-radius:999px;
-    padding:12px 16px;font-size:15px;font-weight:800;width:auto;margin:0}
-
-  #videoTras{cursor:pointer;box-shadow:0 8px 30px rgba(0,0,0,.7)}
   #videoWebrtc{cursor:pointer}
-  .grande{inset:0!important;width:100%!important;height:100%!important;aspect-ratio:auto!important;border:0!important;border-radius:0!important;z-index:1!important}
-  .pequena{position:absolute!important;right:12px!important;top:64px!important;left:auto!important;width:38%!important;height:auto!important;aspect-ratio:16/9!important;border:3px solid #e53935!important;border-radius:16px!important;z-index:3!important}
-  #legenda{display:none;left:12px;right:12px;bottom:12px;background:rgba(10,10,12,.92);border-top:0;border-radius:18px;backdrop-filter:blur(8px);font-size:clamp(15px,4.4vw,19px);line-height:1.32;max-height:38vh;overflow:hidden;overflow-wrap:anywhere;z-index:6}
-  #legenda.aberta{display:block}
-  .mini{position:static;width:52px;height:52px;flex:0 1 52px;min-width:44px;border-radius:50%;background:rgba(255,255,255,.08);color:#fff;border:2px solid rgba(255,255,255,.75);font-size:22px;padding:0;margin:0;display:flex;align-items:center;justify-content:center;cursor:pointer;-webkit-tap-highlight-color:transparent}
-  
-  #legenda .linha{display:flex;gap:8px;align-items:flex-start;margin:3px 0}
-  #zonaDestaque{font-size:clamp(20px,6vw,26px);color:#ff5252}
-  #downloads{display:none;position:absolute;left:12px;bottom:12px;z-index:6;background:rgba(10,10,12,.94);border:2px solid #e53935;border-radius:16px;padding:10px 12px;max-width:78vw;max-height:40vh;overflow:auto;font-size:15px;line-height:1.35}
+  .grande{object-fit:cover;inset:0!important;width:100%!important;height:100%!important;aspect-ratio:auto!important;border:0!important;border-radius:0!important;z-index:1!important}
+  .pequena{position:absolute!important;right:12px!important;top:12px!important;left:auto!important;width:min(38%,320px)!important;height:auto!important;aspect-ratio:16/9!important;border:3px solid var(--vermelho)!important;border-radius:16px!important;z-index:3!important;object-fit:cover;cursor:pointer;box-shadow:0 10px 32px rgba(0,0,0,.7)}
+  .chip{position:absolute;z-index:4;background:rgba(8,8,10,.82);border:1px solid rgba(255,255,255,.25);color:#fff;
+    padding:6px 13px;border-radius:999px;font-size:13px;font-weight:800;backdrop-filter:blur(6px);pointer-events:none}
+  #rotuloGrande{left:12px;top:12px}
+  #rotuloTras{right:12px;top:calc(12px + min(38%,320px)*9/16 + 8px)}
+  #ultimaAtualizacao{display:none;position:absolute;left:12px;right:12px;top:52px;z-index:5;border-radius:14px;
+    padding:10px 14px;font-size:16px;font-weight:800;background:rgba(183,28,28,.94)}
+  #ultimoFrente,#ultimoTras{display:none;position:absolute;bottom:12px;width:44%;border:3px solid #ffc107;border-radius:14px;z-index:3}
+  #ultimoFrente{left:12px}#ultimoTras{right:12px}
+  aside.painel{display:flex;flex-direction:column;gap:12px;overflow-y:auto;min-height:0;padding-right:2px;scrollbar-width:thin}
+  .card{background:linear-gradient(160deg,var(--panel2),var(--panel));border:1px solid var(--borda);
+    border-radius:18px;padding:15px 16px;box-shadow:0 10px 30px rgba(0,0,0,.35)}
+  .card.flash{animation:flash 1.2s}
+  @keyframes flash{0%,100%{border-color:var(--borda)}30%{border-color:var(--vermelho);box-shadow:0 0 0 3px rgba(229,57,53,.35)}}
+  .card h2{margin:0 0 11px;font-size:12px;font-weight:900;letter-spacing:2px;text-transform:uppercase;color:var(--muted);
+    display:flex;align-items:center;gap:8px}
+  .card h2::before{content:"";width:4px;height:15px;border-radius:2px;background:var(--vermelho)}
+  #estado{font-size:17px;font-weight:800;line-height:1.35}
+  .grade2{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
+  .mini-stat{background:rgba(255,255,255,.04);border:1px solid var(--borda);border-radius:14px;padding:10px 12px}
+  .mini-stat .rotulo{font-size:11px;font-weight:800;letter-spacing:1.4px;text-transform:uppercase;color:var(--muted)}
+  .mini-stat .valor{font-size:17px;font-weight:900;margin-top:3px}
+  #qualidade{color:var(--muted);font-size:13px;font-weight:700}
+  .linha{display:flex;gap:9px;align-items:flex-start;margin:7px 0;font-size:16px;font-weight:700;line-height:1.35;overflow-wrap:anywhere}
+  #zonaDestaque{font-size:21px;font-weight:900;color:#ff5252}
+  #loc{margin-top:10px;font-size:15px;font-weight:700}
+  #loc a{color:#ff8a80}
+  #relogio{font-variant-numeric:tabular-nums;color:var(--muted);font-size:14px}
+  .vel-topo{display:flex;align-items:baseline;justify-content:space-between}
+  #velocidade{font-size:42px;font-weight:900;line-height:1;font-variant-numeric:tabular-nums}
+  .vel-rotulo{font-size:11px;font-weight:800;letter-spacing:1.6px;text-transform:uppercase;color:var(--muted)}
+  .vel-trilho{height:10px;border-radius:999px;background:rgba(255,255,255,.08);margin-top:12px;overflow:hidden}
+  #velBarra{height:100%;width:0%;border-radius:999px;transition:width .6s ease;
+    background:linear-gradient(90deg,var(--verde),#ffeb3b 55%,var(--vermelho))}
+  #conversaEstado{border:2px solid var(--verde);border-radius:14px;padding:12px 14px;font-size:16px;font-weight:900;
+    background:rgba(0,230,118,.06);line-height:1.35}
+  #conversaEstado.privado{border-color:var(--vermelho);background:rgba(229,57,53,.08)}
+  .segmented{display:grid;grid-template-columns:1fr 1fr;gap:6px;background:rgba(255,255,255,.05);
+    border:1px solid var(--borda);border-radius:14px;padding:6px}
+  .segmented button{border:0;border-radius:10px;padding:12px 6px;background:transparent;color:var(--muted);
+    font-size:15px;font-weight:900;transition:background .2s,color .2s}
+  .segmented button.ativo{background:linear-gradient(160deg,var(--vermelho),var(--vermelho2));color:#fff;
+    box-shadow:0 6px 18px rgba(229,57,53,.35)}
+  .dica{font-size:13px;color:var(--muted);font-weight:700;line-height:1.45;margin-top:10px}
+  #btnTelaCheia{width:100%;margin-top:10px;padding:13px;border-radius:14px;border:1px solid var(--borda);
+    background:var(--panel2);color:var(--texto);font-size:15px;font-weight:900}
+  #downloads{display:none}
   #downloads.aberto{display:block}
-  #downloads a{display:block;color:#fff;text-decoration:underline;margin:6px 0}
-  #trocarDica{display:none}
-  #ultimaAtualizacao{display:none}
-  #rotuloGrande,#rotuloTras{display:none!important}
-
-  #barra button{min-height:52px;touch-action:manipulation}
-  #sinalInternet{flex:0 1 auto;min-width:0;font-size:clamp(11px,3.4vw,15px)!important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center}
-  #falar,#ouvir{flex:1 1 0;min-width:0;height:52px;padding:0 6px!important;font-size:clamp(12px,3.8vw,15px)!important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;justify-content:center;cursor:pointer}
-  @media (max-width:380px){#barra{gap:4px;padding-left:6px;padding-right:6px}.mini{width:46px;height:46px;min-width:42px;font-size:20px}#sinalInternet{max-width:58px}}
-  #conversaEstado{position:absolute;left:12px;top:12px;z-index:7;background:rgba(10,10,12,.88);border:2px solid #00e676;color:#fff;border-radius:999px;padding:8px 14px;font-size:clamp(13px,3.8vw,16px);max-width:86vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  #conversaEstado.privado{border-color:#e53935}
-  #nomeOverlay{display:none;position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.92);align-items:center;justify-content:center;padding:20px}
+  #downloads a{display:block;color:#fff;text-decoration:underline;margin:7px 0;font-size:15px;font-weight:700}
+  .rodape{display:flex;gap:11px;align-items:center;padding:4px 6px 8px;color:var(--muted)}
+  .rodape svg{width:30px;height:33px;flex:0 0 auto}
+  .rodape .nome{font-size:14px;font-weight:900;color:var(--texto);letter-spacing:.6px}
+  .rodape .texto{font-size:12.5px;font-weight:700;line-height:1.4}
+  /* ---------- barra de acoes ---------- */
+  #barra{display:flex;align-items:center;gap:10px;padding:10px 14px calc(10px + env(safe-area-inset-bottom));
+    background:rgba(10,10,12,.94);border-top:1px solid var(--borda);z-index:10}
+  .mini{width:54px;height:54px;flex:0 0 auto;border-radius:16px;background:var(--panel2);color:#fff;
+    border:1px solid var(--borda);font-size:22px;display:flex;align-items:center;justify-content:center}
+  .mini:active{transform:scale(.96)}
+  #falar,#ouvir{flex:1 1 0;min-width:0;height:56px;border-radius:16px;font-size:18px;font-weight:900;
+    letter-spacing:.6px;border:2px solid rgba(255,255,255,.35);background:rgba(255,255,255,.06);color:#fff;
+    transition:background .2s,color .2s,transform .1s}
+  #falar:active,#ouvir:active{transform:scale(.98)}
+  /* ---------- overlays ---------- */
+  #nomeOverlay{display:none;position:fixed;inset:0;z-index:30;background:rgba(4,4,6,.93);
+    align-items:center;justify-content:center;padding:20px;backdrop-filter:blur(6px)}
   #nomeOverlay.aberto{display:flex}
-  #nomeCard{background:#141416;border:2px solid #e53935;border-radius:22px;padding:24px;width:min(420px,94vw);text-align:center}
-  #nomeCard input{width:100%;font-size:20px;padding:14px;border-radius:14px;border:2px solid #555;background:#000;color:#fff;margin:14px 0;box-sizing:border-box}
-  #nomeCard button{width:100%;font-size:18px;padding:14px;border-radius:999px;border:0;background:#c62828;color:#fff;cursor:pointer}
+  #nomeCard{background:linear-gradient(165deg,#1c1c21,#101013);border:1px solid var(--borda);
+    border-top:4px solid var(--vermelho);border-radius:24px;padding:28px 24px;width:min(430px,94vw);
+    text-align:center;box-shadow:0 30px 80px rgba(0,0,0,.7)}
+  #nomeCard svg{width:72px;height:79px;filter:drop-shadow(0 8px 22px rgba(229,57,53,.4))}
+  #nomeCard .titulo{font-size:25px;font-weight:900;letter-spacing:1px;margin-top:10px}
+  #nomeCard .titulo span{color:var(--vermelho)}
+  #nomeCard .sub{font-size:15px;color:var(--muted);font-weight:700;line-height:1.5;margin-top:8px}
+  #nomeCard input{width:100%;font-size:20px;font-weight:700;padding:15px;border-radius:14px;
+    border:2px solid var(--borda);background:#000;color:#fff;margin:18px 0 12px;outline:none}
+  #nomeCard input:focus{border-color:var(--vermelho)}
+  #nomeCard button{width:100%;font-size:18px;font-weight:900;padding:16px;border-radius:14px;border:0;
+    background:linear-gradient(160deg,var(--vermelho),var(--vermelho2));color:#fff;
+    box-shadow:0 12px 30px rgba(229,57,53,.35)}
+  #revogado{display:none;position:fixed;inset:0;z-index:25;background:var(--bg);text-align:center;padding:16vh 24px 0}
+  #revogado svg{width:84px;height:92px;opacity:.9}
+  #revogado .titulo{font-size:27px;font-weight:900;margin:18px 0 10px}
+  #revogado .texto{font-size:17px;color:var(--muted);font-weight:700;line-height:1.55}
+  /* ---------- celular ---------- */
+  @media (max-width:900px){
+    header.topo{padding:8px 12px;gap:9px}
+    .logo{width:36px;height:40px}
+    .wordmark{font-size:19px}
+    .slogan{font-size:9.5px;letter-spacing:1.6px}
+    #relogioTopo{display:none}
+    #quemSou{display:none}
+    .pill{padding:8px 11px;font-size:12px}
+    main.dashboard{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(230px,42dvh) minmax(0,1fr);
+      gap:10px;padding:10px}
+    #barra{gap:7px;padding:8px 10px calc(8px + env(safe-area-inset-bottom))}
+    .mini{width:48px;height:52px;font-size:20px;border-radius:14px}
+    #falar,#ouvir{height:54px;font-size:17px}
+  }
+  @media (max-width:900px) and (orientation:landscape){
+    main.dashboard{grid-template-columns:minmax(0,1fr) 300px;grid-template-rows:minmax(0,1fr)}
+  }
 </style>
 <!-- LiveKit JS client oficial, versão fixada (2.26.3, atual em 2026-12-28).
      Se o CDN falhar, a página cai sozinha para o modo imagem (JPEG). -->
 <script src="https://cdn.jsdelivr.net/npm/livekit-client@2.26.3/dist/livekit-client.umd.min.js"></script>
 </head>
 <body>
-<header>
-  <h1>👨‍👩‍👧 Família ao vivo</h1>
-  <div id="estado">Conectando…</div><div id="assistindo" style="font-size:19px;font-weight:700;margin-top:6px">👁 0 pessoas assistindo agora</div>
-</header>
-<div id="palco">
-  <video id="videoWebrtc" autoplay playsinline muted style="display:none"></video>
-  <video id="videoTras" autoplay playsinline muted style="display:none;position:absolute;right:12px;top:12px;width:38%;height:auto;aspect-ratio:16/9;border:3px solid #e91e63;border-radius:16px;object-fit:cover;z-index:3"></video>
-  <div id="rotuloTras" style="display:none;position:absolute;right:12px;top:calc(12px + 38vw*9/16);z-index:3;background:#ad1457;color:#fff;padding:4px 12px;border-radius:999px;font-weight:700">Traseira (rua) — tocar</div>
-  <div id="rotuloGrande" style="position:absolute;left:12px;top:12px;z-index:4;background:#c62828;color:#fff;padding:6px 14px;border-radius:999px;font-weight:700">Me Monitora • frontal</div>
-  <img id="video" alt="Vídeo do carro">
-  <div id="ultimaAtualizacao" style="position:absolute;left:0;right:0;top:56px;z-index:4;background:rgba(0,0,0,.78);padding:8px 14px;font-size:17px;font-weight:700">⏳ Buscando última atualização…</div>
-  <img id="ultimoFrente" alt="Última imagem frontal" style="display:none;position:absolute;left:12px;bottom:190px;width:44%;border:3px solid #ffc107;border-radius:14px;z-index:3">
-  <img id="ultimoTras" alt="Última imagem traseira" style="display:none;position:absolute;right:12px;bottom:190px;width:44%;border:3px solid #ffc107;border-radius:14px;z-index:3">
-  <div id="downloads">⬇️ Segmentos de 30s<div id="listaDownloads">Buscando…</div></div>
-  <div id="conversaEstado">🔊 Canal aberto — todos ouvem todos</div>
-  <div id="trocarDica">Toque no quadro menor para trocar</div>
-  <div id="legenda">
-    <div class="linha"><span>🧭</span><span id="zonaDestaque">Zona: buscando…</span></div>
-    <div class="linha"><span>📍</span><span id="rua">Rua atual: buscando GPS</span></div>
-    <div class="linha"><span>🏘️</span><span id="bairroCidade">Bairro: buscando…</span></div>
-    <div class="linha"><span>🕐</span><span id="relogio">--/--/---- --:--:--</span><span>•</span><span>👁 <span id="assistindoTela">0 assistindo</span></span><span>•</span><span>🚗 <span id="velocidade">-- km/h</span></span></div>
-    <span id="zonaDirecao" style="display:none"></span><span id="qualidade"></span>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="logoMM" viewBox="0 0 100 110">
+<path d="M50 4 L92 16 V52 C92 80 74 96 50 106 C26 96 8 80 8 52 V16 Z" fill="#101013" stroke="#e53935" stroke-width="7" stroke-linejoin="round"/>
+<rect x="38" y="31" width="24" height="11" rx="5" fill="#f5f5f7"/>
+<rect x="23" y="40" width="54" height="35" rx="9" fill="#f5f5f7"/>
+<circle cx="50" cy="57" r="11.5" fill="#e53935"/><circle cx="50" cy="57" r="6" fill="#101013"/>
+<circle cx="46.5" cy="53.5" r="2" fill="#fff"/><circle cx="69" cy="47" r="3" fill="#e53935"/>
+</symbol></defs></svg>
+<header class="topo">
+  <svg class="logo" aria-hidden="true"><use href="#logoMM"/></svg>
+  <div class="marca">
+    <div class="wordmark"><span class="me">ME</span> <span class="monitora">MONITORA</span></div>
+    <div class="slogan">Plataforma de monitoramento ao vivo</div>
   </div>
+  <div class="topo-direita">
+    <span id="relogioTopo">--:--:--</span>
+    <button id="quemSou" title="Seu nome">👤 Seu nome</button>
+    <span id="pillAoVivo" class="pill conectando"><span class="ponto"></span><span id="pillTexto">CONECTANDO</span></span>
+  </div>
+</header>
+<main class="dashboard">
+  <section id="palco" aria-label="Vídeo ao vivo">
+    <video id="videoWebrtc" autoplay playsinline muted style="display:none"></video>
+    <video id="videoTras" autoplay playsinline muted style="display:none"></video>
+    <img id="video" alt="Vídeo do carro">
+    <div id="rotuloGrande" class="chip">Me Monitora • frontal</div>
+    <div id="rotuloTras" class="chip" style="display:none">Traseira (rua) — tocar</div>
+    <div id="ultimaAtualizacao">⏳ Buscando última atualização…</div>
+    <img id="ultimoFrente" alt="Última imagem frontal">
+    <img id="ultimoTras" alt="Última imagem traseira">
+  </section>
+  <aside class="painel">
+    <section class="card">
+      <h2>Status ao vivo</h2>
+      <div id="estado">Conectando…</div>
+      <div class="grade2">
+        <div class="mini-stat"><div class="rotulo">Assistindo</div><div class="valor">👁 <span id="assistindoTela">0 assistindo</span></div></div>
+        <div class="mini-stat"><div class="rotulo">Internet</div><div class="valor" id="sinalInternet">📶 …</div></div>
+      </div>
+      <div id="assistindo" style="display:none">👁 0 pessoas assistindo agora</div>
+      <div style="margin-top:9px"><span id="qualidade"></span></div>
+    </section>
+    <section class="card">
+      <div class="vel-topo"><span class="vel-rotulo">Velocidade</span><span id="velocidade">-- km/h</span></div>
+      <div class="vel-trilho"><div id="velBarra"></div></div>
+    </section>
+    <section class="card" id="cardLocal">
+      <h2>Localização</h2>
+      <div id="legenda">
+        <div class="linha"><span>🧭</span><span id="zonaDestaque">Zona: buscando…</span></div>
+        <div class="linha"><span>📍</span><span id="rua">Rua atual: buscando GPS</span></div>
+        <div class="linha"><span>🏘️</span><span id="bairroCidade">Bairro: buscando…</span></div>
+        <div class="linha"><span>🕐</span><span id="relogio">--/--/---- --:--:--</span></div>
+        <span id="zonaDirecao" style="display:none"></span>
+      </div>
+      <div id="loc">Localização: buscando…</div>
+    </section>
+    <section class="card">
+      <h2>Conversa</h2>
+      <div id="conversaEstado">🔊 Canal aberto — todos ouvem todos</div>
+      <div class="dica">Use <b>Ouvir</b> para escutar o carro e <b>Falar</b> para falar com o motorista (quando ele liberar). Conversa privada: só a pessoa escolhida pelo motorista escuta.</div>
+    </section>
+    <section class="card">
+      <h2>Câmera</h2>
+      <div class="segmented">
+        <button id="segFrontal" class="ativo">Frontal</button>
+        <button id="segTraseira">Traseira (rua)</button>
+      </div>
+      <button id="btnTelaCheia">⛶ Tela cheia</button>
+      <div class="dica">Toque no quadro menor do vídeo para trocar de câmera.</div>
+    </section>
+    <section class="card" id="downloads">
+      <h2>⬇️ Segmentos de 30s</h2>
+      <div id="listaDownloads">Buscando…</div>
+    </section>
+    <div class="rodape">
+      <svg aria-hidden="true"><use href="#logoMM"/></svg>
+      <div>
+        <div class="nome">ME MONITORA</div>
+        <div class="texto">Proteção ao vivo para quem dirige.<br>Plataforma criada por BLEKINHO BOTS.</div>
+      </div>
+    </div>
+  </aside>
+</main>
+<div id="barra">
+  <button id="btnNome" class="mini" title="Seu nome">👤</button>
+  <button id="btnInfo" class="mini" title="Localização">📍</button>
+  <button id="btnDownloads" class="mini" title="Baixar vídeo dos últimos 60 segundos" aria-label="Baixar vídeo dos últimos 60 segundos">⬇️</button>
+  <button id="btnTrocar" class="mini" title="Trocar câmera">🔄</button>
+  <button id="falar">Falar</button>
+  <button id="ouvir">Ouvir</button>
 </div>
-<div id="revogado" style="display:none;position:fixed;inset:0;z-index:5;background:#000;color:#fff;text-align:center;padding:20vh 24px 0">
-  <div style="font-size:64px">🚫</div>
-  <div style="font-size:26px;font-weight:700;margin:16px 0">Este link foi revogado</div>
-  <div style="font-size:18px;color:#bdbdbd;line-height:1.5">Ela revogou este link e ele não funciona mais.<br>Peça o link novo a ela.</div>
+<div id="revogado">
+  <svg aria-hidden="true"><use href="#logoMM"/></svg>
+  <div class="titulo">Este link foi revogado</div>
+  <div class="texto">O motorista revogou este link e ele não funciona mais.<br>Peça o link novo a ele.</div>
 </div>
 <div id="nomeOverlay"><div id="nomeCard">
-<div style="font-size:22px">👋 Quem está assistindo?</div>
-<div style="font-size:15px;color:#ccc;margin-top:8px">Seu nome aparece para o motorista, para ele saber quem está vendo e poder falar só com você.</div>
-<input id="nomeInput" maxlength="40" placeholder="Seu nome" autocomplete="name">
-<button id="nomeSalvar">Entrar assistindo</button>
+  <svg aria-hidden="true"><use href="#logoMM"/></svg>
+  <div class="titulo">ME <span>MONITORA</span></div>
+  <div class="sub">👋 Quem está assistindo?<br>Seu nome aparece para o motorista, para ele saber quem está vendo e poder falar só com você.</div>
+  <input id="nomeInput" maxlength="40" placeholder="Seu nome" autocomplete="name">
+  <button id="nomeSalvar">Entrar assistindo</button>
 </div></div>
-<div id="barra">
-<button id="btnNome" class="mini" title="Seu nome">👤</button>
-<button id="btnInfo" class="mini" title="Localização">📍</button>
-<button id="btnDownloads" class="mini" title="Baixar vídeo dos últimos 60 segundos" aria-label="Baixar vídeo dos últimos 60 segundos">⬇️</button>
-<button id="btnTrocar" class="mini" title="Trocar câmera">🔄</button>
-<span id="sinalInternet" style="font-size:15px;white-space:nowrap">📶 …</span>
-<button id="falar" style="background:rgba(0,0,0,.65);color:#fff;border:2px solid rgba(255,255,255,.7);border-radius:999px;padding:12px 16px;font-size:15px">Falar</button>
-<button id="ouvir" style="background:rgba(0,0,0,.65);color:#fff">Ouvir</button>
-</div>
-<div class="texto-extra" style="padding:4px 14px 14px;color:#bdbdbd;font-size:14px;text-align:center">Toque no botão para ligar o áudio. Toque de novo para desligar. Se abrir neste mesmo celular que transmite, pode dar microfonia — o certo é abrir em outro aparelho.</div>
-<div id="loc">Localização: buscando…</div>
-<div class="texto-extra" style="padding:0 14px 14px;color:#bdbdbd">Vídeo e áudio ao vivo do carro, com rua, data e hora. Se ficar parado, peça um link novo a ela.</div>
 <script>
 const q = new URLSearchParams(location.search);
 const sala = q.get('sala') || '', senha = q.get('senha') || '';
@@ -568,15 +723,14 @@ function aplicarTroca(){
   vt.classList.toggle('pequena',!traseiraGrande);
   document.getElementById('rotuloGrande').textContent='Me Monitora • '+(traseiraGrande?'traseira (rua)':'frontal');
   document.getElementById('rotuloTras').textContent=traseiraGrande?'Frontal — tocar':'Traseira (rua) — tocar';
-  document.getElementById('rotuloTras').style.top='calc(64px + 38vw*9/16 - 34px)';
+  const bf=document.getElementById('segFrontal'),bt=document.getElementById('segTraseira');
+  if(bf&&bt){bf.classList.toggle('ativo',!traseiraGrande);bt.classList.toggle('ativo',traseiraGrande);}
 }
-document.getElementById('videoTras').addEventListener('click',()=>{traseiraGrande=!traseiraGrande;aplicarTroca();
 let timerRotulos=null;
 function mostrarRotulos(){for(const id of ['rotuloGrande','rotuloTras']){const e=document.getElementById(id);if(e&&e.style.display!=='none')e.style.visibility='visible';}
  clearTimeout(timerRotulos);timerRotulos=setTimeout(()=>{for(const id of ['rotuloGrande','rotuloTras']){const e=document.getElementById(id);if(e)e.style.visibility='hidden';}},4000);}
-mostrarRotulos();
-document.getElementById('videoTras').addEventListener('click',mostrarRotulos);
-videoWebrtc.addEventListener('click',mostrarRotulos);});
+document.getElementById('videoTras').addEventListener('click',()=>{traseiraGrande=!traseiraGrande;aplicarTroca();mostrarRotulos();});
+videoWebrtc.addEventListener('click',mostrarRotulos);
 videoWebrtc.addEventListener('click',()=>{if(traseiraGrande){traseiraGrande=false;aplicarTroca();}});
 aplicarTroca();
 // ---------- botão de áudio (serve para os dois modos) ----------
@@ -602,7 +756,7 @@ setInterval(()=>{
 const botao=document.getElementById('ouvir');
 function rotuloBotao(){botao.textContent='Ouvir';
  botao.style.background=ouvindo?'#00e676':'rgba(0,0,0,.65)';botao.style.color=ouvindo?'#000':'#fff';}
-document.getElementById('btnInfo').onclick=()=>{document.getElementById('legenda').classList.toggle('aberta');document.getElementById('downloads').classList.remove('aberto');};
+document.getElementById('btnInfo').onclick=()=>{const c=document.getElementById('cardLocal');c.scrollIntoView({behavior:'smooth',block:'nearest'});c.classList.remove('flash');void c.offsetWidth;c.classList.add('flash');document.getElementById('downloads').classList.remove('aberto');};
 document.getElementById('btnTrocar').onclick=()=>{traseiraGrande=!traseiraGrande;aplicarTroca();mostrarRotulos();};
 document.getElementById('btnDownloads').onclick=async()=>{ // ultimos 60s = 2 segmentos de 30s por camera
  try{const r=await fetch('/segmentos?sala='+encodeURIComponent(sala)+'&senha='+encodeURIComponent(senha));const j=await r.json();
@@ -673,6 +827,48 @@ btnFalar.onclick=async()=>{
  pintarFalar();
 };
 pintarFalar();
+
+// ---------- v1.0.31 dashboard Me Monitora (interativo) ----------
+(function(){
+  const pill=document.getElementById('pillAoVivo');
+  const segF=document.getElementById('segFrontal'), segT=document.getElementById('segTraseira');
+  if(segF) segF.onclick=()=>{traseiraGrande=false;aplicarTroca();mostrarRotulos();};
+  if(segT) segT.onclick=()=>{traseiraGrande=true;aplicarTroca();mostrarRotulos();};
+  const btnFull=document.getElementById('btnTelaCheia');
+  if(btnFull) btnFull.onclick=()=>{
+    const palco=document.getElementById('palco');
+    if(document.fullscreenElement) document.exitFullscreen().catch(()=>{});
+    else if(palco.requestFullscreen) palco.requestFullscreen().catch(()=>{});
+  };
+  const quem=document.getElementById('quemSou');
+  const bd=document.getElementById('btnDownloads');
+  if(bd) bd.addEventListener('click',()=>setTimeout(()=>{
+    const d=document.getElementById('downloads');
+    if(d.classList.contains('aberto')) d.scrollIntoView({behavior:'smooth',block:'nearest'});
+  },80));
+  if(quem) quem.onclick=pedirNome;
+  mostrarRotulos();
+  setInterval(()=>{
+    const rel=document.getElementById('relogioTopo');
+    if(rel) rel.textContent=new Date().toLocaleTimeString('pt-BR');
+    if(quem) quem.textContent='👤 '+(meuNome||'Seu nome');
+    // pill AO VIVO conforme o estado real da transmissao
+    const txt=(estado.textContent||'');
+    let cls='pill conectando', rot='CONECTANDO';
+    if(linkRevogado){cls='pill revogado';rot='LINK REVOGADO';}
+    else if(modo==='webrtc'&&/Ao vivo/.test(txt)){cls='pill aovivo';rot='AO VIVO';}
+    else if(/Ao vivo/.test(txt)){cls='pill aovivo';rot='AO VIVO';}
+    else if(/Aguardando|Motorista saiu/.test(txt)){cls='pill aguardando';rot='AGUARDANDO';}
+    if(pill&&pill.className!==cls){pill.className=cls;}
+    const rotEl=document.getElementById('pillTexto');
+    if(rotEl&&rotEl.textContent!==rot) rotEl.textContent=rot;
+    // medidor de velocidade
+    const velTxt=document.getElementById('velocidade').textContent||'';
+    const vel=parseInt(velTxt,10);
+    const barra=document.getElementById('velBarra');
+    if(barra) barra.style.width=(isNaN(vel)?0:Math.min(100,vel/120*100))+'%';
+  },1000);
+})();
 if (!sala || !senha) estado.textContent = 'Link incompleto.';
 else { tentarLiveKit(); buscarLocalizacao(); presenca(); }
 </script>
