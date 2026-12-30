@@ -115,7 +115,7 @@ function recusar(res, sala, senha) {
 // (Render > Environment). Nunca vai para o app, para a página da
 // família nem para logs. Sem as três variáveis, /livekit-token
 // responde 503 e app/página caem para o fallback JPEG atual.
-const TOKEN_TTL_SEG = 2 * 60 * 60; // 2h para motorista e família
+const TOKEN_TTL_SEG = 12 * 60 * 60; // v1.0.18 12h: reconexao longa nao cai por token expirado (publicar servidor)
 const tokenTentativas = new Map(); // "ip|sala" -> [timestamps ms]
 const TOKEN_LIMITE = 30;           // pedidos por minuto por IP+sala
 
