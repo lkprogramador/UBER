@@ -110,6 +110,58 @@ function recusar(res, sala, senha) {
   return json(res, 403, { erro: 'sala/senha inválida ou expirada' });
 }
 
+// v1.0.28 conversa: TODOS (canal aberto) x PRIVADO (so a pessoa
+// selecionada fala e ouve o motorista; demais veem video/
+// localizacao mutados). Estado por sala, definido pelo app do
+// motorista (POST /conversa e campos no POST /localizacao) e
+// devolvido no heartbeat /presenca p/ valer em segundos sem
+// recarregar a pagina.
+function conversaDe(s) {
+  if (!s.conversa) s.conversa = { modo: 'todos', selecionadoId: '', selecionadoNome: '', atualizadoEm: 0 };
+  return s.conversa;
+}
+function aplicarConversa(s, modo, selecionadoId, selecionadoNome) {
+  const c = conversaDe(s);
+  c.modo = modo === 'privado' ? 'privado' : 'todos';
+  c.selecionadoId = String(selecionadoId || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 80);
+  c.selecionadoNome = String(selecionadoNome || '').replace(/[\r\n\t"\\]/g, ' ').trim().slice(0, 40);
+  if (c.modo === 'todos') { /* mantem selecionado p/ voltar rapido */ }
+  c.atualizadoEm = Date.now();
+  return c;
+}
+function podeFalar(s, viewerId) {
+  if (!s.vozRetorno) return false;
+  const c = conversaDe(s);
+  return c.modo !== 'privado' || (!!c.selecionadoId && c.selecionadoId === viewerId);
+}
+function podeOuvirMotorista(s, viewerId) {
+  const c = conversaDe(s);
+  return c.modo !== 'privado' || (!!c.selecionadoId && c.selecionadoId === viewerId);
+}
+function listaPessoas(s) {
+  const corte = Date.now() - 10000;
+  for (const [k, v] of s.espectadores) {
+    const ultimo = typeof v === 'number' ? v : v.ultimo;
+    if (ultimo < corte) s.espectadores.delete(k);
+  }
+  return [...s.espectadores.entries()].map(([id, v]) => ({
+    id, nome: (typeof v === 'object' && v.nome) || '',
+    desde: (typeof v === 'object' && v.desde) || (typeof v === 'number' ? v : Date.now()),
+  })).sort((a, b) => a.desde - b.desde);
+}
+function presencaJson(s, viewerId) {
+  const pessoas = listaPessoas(s);
+  const c = conversaDe(s);
+  const out = { assistindo: pessoas.length, pessoas,
+    conversa: { modo: c.modo, selecionadoId: c.selecionadoId,
+      selecionadoNome: c.selecionadoNome, atualizadoEm: c.atualizadoEm },
+    vozRetorno: !!s.vozRetorno };
+  if (viewerId !== undefined) out.voce = {
+    podeFalar: podeFalar(s, viewerId),
+    podeOuvirMotorista: podeOuvirMotorista(s, viewerId) };
+  return out;
+}
+
 // ---- LiveKit (WebRTC) -------------------------------------------------
 // O segredo (LIVEKIT_API_SECRET) vive SÓ no ambiente do servidor
 // (Render > Environment). Nunca vai para o app, para a página da
@@ -251,17 +303,24 @@ const server = http.createServer(async (req, res) => {
     const motorista = papel === 'motorista';
     const s = salaValida(sala, senha, motorista);
     if (!s) return recusar(res, sala, senha);
+    // v1.0.28 identidade estavel por espectador (viewerId da
+    // pagina, salvo no navegador): o app reconhece quem e a
+    // pessoa selecionada e so assina o audio dela no privado.
+    const viewerId = String(b.viewer || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 80);
     const identidade = motorista
       ? 'motorista'
-      : 'familia-' + crypto.randomBytes(6).toString('hex');
+      : 'familia-' + (viewerId || crypto.randomBytes(6).toString('hex'));
     const nome = String(b.nome || (motorista ? 'Motorista' : 'Família'))
-      .slice(0, 40);
+      .replace(/[\r\n\t"\\]/g, ' ').trim().slice(0, 40) || 'Família';
     const room = salaLiveKitDe(cfg, sala);
-    const token = assinarTokenLiveKit(cfg, identidade, nome, room, motorista, !!(s && s.vozRetorno));
+    const publicar = motorista || podeFalar(s, viewerId);
+    const token = assinarTokenLiveKit(cfg, identidade, nome, room, motorista, publicar);
     res.setHeader('Cache-Control', 'no-store');
     return json(res, 200, {
       ok: true, url: cfg.url, token, room, identity: identidade,
-      expiresIn: TOKEN_TTL_SEG, vozRetorno: motorista || !!(s && s.vozRetorno),
+      expiresIn: TOKEN_TTL_SEG, vozRetorno: motorista || !!s.vozRetorno,
+      podeFalar: publicar, podeOuvirMotorista: motorista || podeOuvirMotorista(s, viewerId),
+      conversa: conversaDe(s),
     });
   }
   if (u.pathname === '/localizacao' && req.method === 'POST') {
@@ -284,6 +343,8 @@ const server = http.createServer(async (req, res) => {
       // v4.4.33 zona atual + lado do deslocamento p/ legenda
       zonaDirecao: String(b.zonaDirecao || '').slice(0, 200) };
     if (typeof b.vozRetorno === 'boolean') s.vozRetorno = b.vozRetorno; // v1.0.23 POST sem campo nao zera autorizacao
+    if (typeof b.conversaModo === 'string')
+      aplicarConversa(s, b.conversaModo, b.conversaSelecionadoId, b.conversaSelecionadoNome);
     s.ultimaAtividadeMotorista = Date.now(); persistir();
     return json(res, 200, { ok: true });
   }
@@ -291,7 +352,7 @@ const server = http.createServer(async (req, res) => {
     const s = salaValida(u.searchParams.get('sala'),
       u.searchParams.get('senha'), false);
     if (!s) return recusar(res, u.searchParams.get('sala'), u.searchParams.get('senha'));
-    return json(res, 200, { localizacao: s.localizacao, ultimaAtividadeMotorista: s.ultimaAtividadeMotorista||0, quadroFrenteEm: s.quadros&&s.quadros.frente?s.quadros.frente.em:0, quadroTrasEm: s.quadros&&s.quadros.tras?s.quadros.tras.em:0, vozRetorno: !!s.vozRetorno, agora: Date.now() });
+    return json(res, 200, { localizacao: s.localizacao, ultimaAtividadeMotorista: s.ultimaAtividadeMotorista||0, quadroFrenteEm: s.quadros&&s.quadros.frente?s.quadros.frente.em:0, quadroTrasEm: s.quadros&&s.quadros.tras?s.quadros.tras.em:0, vozRetorno: !!s.vozRetorno, conversa: conversaDe(s), agora: Date.now() });
   }
   if (u.pathname === '/frame' && req.method === 'POST') {
     const sala = salaValida(u.searchParams.get('sala'),
@@ -423,18 +484,28 @@ const server = http.createServer(async (req, res) => {
     const b = await lerBody(req);
     const s = salaValida(b.sala, b.senha, false);
     if (!s) return recusar(res, b.sala, b.senha);
-    const id = String(b.viewer || '').slice(0, 80);
-    if (id) s.espectadores.set(id, Date.now());
-    const corte = Date.now() - 10000;
-    for (const [k, v] of s.espectadores) if (v < corte) s.espectadores.delete(k);
-    return json(res, 200, { assistindo: s.espectadores.size });
+    const id = String(b.viewer || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 80);
+    const nome = String(b.nome || '').replace(/[\r\n\t"\\]/g, ' ').trim().slice(0, 40);
+    if (id) {
+      const antes = s.espectadores.get(id);
+      const desde = (antes && typeof antes === 'object' && antes.desde) || Date.now();
+      s.espectadores.set(id, { nome: nome || (antes && antes.nome) || '', desde, ultimo: Date.now() });
+    }
+    return json(res, 200, presencaJson(s, id));
   }
   if (u.pathname === '/presenca' && req.method === 'GET') {
     const s = salaValida(u.searchParams.get('sala'), u.searchParams.get('senha'), false);
     if (!s) return recusar(res, u.searchParams.get('sala'), u.searchParams.get('senha'));
-    const corte = Date.now() - 10000;
-    for (const [k, v] of s.espectadores) if (v < corte) s.espectadores.delete(k);
-    return json(res, 200, { assistindo: s.espectadores.size });
+    return json(res, 200, presencaJson(s));
+  }
+  // v1.0.28 motorista define modo/selecionado (sala+senha).
+  if (u.pathname === '/conversa' && req.method === 'POST') {
+    const b = await lerBody(req);
+    const s = salaValida(b.sala, b.senha, true);
+    if (!s) return recusar(res, b.sala, b.senha);
+    if (typeof b.vozRetorno === 'boolean') s.vozRetorno = b.vozRetorno;
+    aplicarConversa(s, b.modo, b.selecionadoId, b.selecionadoNome);
+    return json(res, 200, presencaJson(s));
   }
   // v4.4.26 REVOGAR LINK: so quem tem sala+senha atuais revoga.
   // Apaga a sala, fecha WebSockets, marca revogada (nunca recria)

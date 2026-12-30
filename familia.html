@@ -40,6 +40,13 @@
   #sinalInternet{flex:0 1 auto;min-width:0;font-size:clamp(11px,3.4vw,15px)!important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center}
   #falar,#ouvir{flex:1 1 0;min-width:0;height:52px;padding:0 6px!important;font-size:clamp(12px,3.8vw,15px)!important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;justify-content:center;cursor:pointer}
   @media (max-width:380px){#barra{gap:4px;padding-left:6px;padding-right:6px}.mini{width:46px;height:46px;min-width:42px;font-size:20px}#sinalInternet{max-width:58px}}
+  #conversaEstado{position:absolute;left:12px;top:12px;z-index:7;background:rgba(10,10,12,.88);border:2px solid #00e676;color:#fff;border-radius:999px;padding:8px 14px;font-size:clamp(13px,3.8vw,16px);max-width:86vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #conversaEstado.privado{border-color:#e53935}
+  #nomeOverlay{display:none;position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.92);align-items:center;justify-content:center;padding:20px}
+  #nomeOverlay.aberto{display:flex}
+  #nomeCard{background:#141416;border:2px solid #e53935;border-radius:22px;padding:24px;width:min(420px,94vw);text-align:center}
+  #nomeCard input{width:100%;font-size:20px;padding:14px;border-radius:14px;border:2px solid #555;background:#000;color:#fff;margin:14px 0;box-sizing:border-box}
+  #nomeCard button{width:100%;font-size:18px;padding:14px;border-radius:999px;border:0;background:#c62828;color:#fff;cursor:pointer}
 </style>
 <!-- LiveKit JS client oficial, versão fixada (2.26.3, atual em 2026-12-28).
      Se o CDN falhar, a página cai sozinha para o modo imagem (JPEG). -->
@@ -60,6 +67,7 @@
   <img id="ultimoFrente" alt="Última imagem frontal" style="display:none;position:absolute;left:12px;bottom:190px;width:44%;border:3px solid #ffc107;border-radius:14px;z-index:3">
   <img id="ultimoTras" alt="Última imagem traseira" style="display:none;position:absolute;right:12px;bottom:190px;width:44%;border:3px solid #ffc107;border-radius:14px;z-index:3">
   <div id="downloads">⬇️ Segmentos de 30s<div id="listaDownloads">Buscando…</div></div>
+  <div id="conversaEstado">🔊 Canal aberto — todos ouvem todos</div>
   <div id="trocarDica">Toque no quadro menor para trocar</div>
   <div id="legenda">
     <div class="linha"><span>🧭</span><span id="zonaDestaque">Zona: buscando…</span></div>
@@ -74,7 +82,14 @@
   <div style="font-size:26px;font-weight:700;margin:16px 0">Este link foi revogado</div>
   <div style="font-size:18px;color:#bdbdbd;line-height:1.5">Ela revogou este link e ele não funciona mais.<br>Peça o link novo a ela.</div>
 </div>
+<div id="nomeOverlay"><div id="nomeCard">
+<div style="font-size:22px">👋 Quem está assistindo?</div>
+<div style="font-size:15px;color:#ccc;margin-top:8px">Seu nome aparece para o motorista, para ele saber quem está vendo e poder falar só com você.</div>
+<input id="nomeInput" maxlength="40" placeholder="Seu nome" autocomplete="name">
+<button id="nomeSalvar">Entrar assistindo</button>
+</div></div>
 <div id="barra">
+<button id="btnNome" class="mini" title="Seu nome">👤</button>
 <button id="btnInfo" class="mini" title="Localização">📍</button>
 <button id="btnDownloads" class="mini" title="Baixar vídeo dos últimos 60 segundos" aria-label="Baixar vídeo dos últimos 60 segundos">⬇️</button>
 <button id="btnTrocar" class="mini" title="Trocar câmera">🔄</button>
@@ -181,14 +196,61 @@ async function buscarLocalizacao() {
 }
 async function buscarDownloads(){try{const r=await fetch('/segmentos?sala='+encodeURIComponent(sala)+'&senha='+encodeURIComponent(senha));if(!r.ok)return;const j=await r.json();const el=document.getElementById('listaDownloads');if(!j.segmentos||!j.segmentos.length){el.textContent='Nenhum segmento ainda';return;}el.innerHTML=j.segmentos.map(s=>'<a download href="/segmento?sala='+encodeURIComponent(sala)+'&senha='+encodeURIComponent(senha)+'&id='+encodeURIComponent(s.id)+'">'+(s.camera==='tras'?'Traseira':'Frontal')+' • '+new Date(s.quando).toLocaleTimeString('pt-BR')+' • '+(s.bytes/1048576).toFixed(1)+' MB</a>').join('');}catch(e){}}
 buscarDownloads();setInterval(buscarDownloads,15000);
-const viewerId = Math.random().toString(36).slice(2) + Date.now().toString(36);
+// v1.0.28 identidade estavel + nome salvo no navegador (editavel
+// no botao 👤): o motorista ve quem assiste e pode escolher uma
+// pessoa para conversa privada.
+let viewerId = localStorage.getItem('mm_viewer') || '';
+if(!viewerId){ viewerId = Math.random().toString(36).slice(2) + Date.now().toString(36);
+  localStorage.setItem('mm_viewer', viewerId); }
+let meuNome = localStorage.getItem('mm_nome') || '';
+function pedirNome(){ document.getElementById('nomeInput').value = meuNome;
+  document.getElementById('nomeOverlay').classList.add('aberto');
+  setTimeout(()=>document.getElementById('nomeInput').focus(),100); }
+document.getElementById('btnNome').onclick = pedirNome;
+document.getElementById('nomeSalvar').onclick = ()=>{
+  meuNome = document.getElementById('nomeInput').value.trim().slice(0,40);
+  if(!meuNome){ document.getElementById('nomeInput').focus(); return; }
+  localStorage.setItem('mm_nome', meuNome);
+  document.getElementById('nomeOverlay').classList.remove('aberto');
+  presenca();
+};
+if(!meuNome) pedirNome();
+// v1.0.28 estado da conversa vindo do servidor (heartbeat):
+let conversaModo='todos', conversaSelId='', conversaSelNome='';
+let podeFalarEu=false, podeOuvirEu=true;
+function aplicarConversa(j){
+  if(!j) return;
+  if(j.conversa){ conversaModo=j.conversa.modo||'todos';
+    conversaSelId=j.conversa.selecionadoId||'';
+    conversaSelNome=j.conversa.selecionadoNome||''; }
+  if(j.voce){ podeFalarEu=!!j.voce.podeFalar; podeOuvirEu=!!j.voce.podeOuvirMotorista; }
+  const el=document.getElementById('conversaEstado');
+  if(conversaModo==='privado'){
+    el.classList.add('privado');
+    el.textContent = podeOuvirEu
+      ? '🔒 Privado com você — ninguém mais escuta'
+      : '🔒 Privado com '+(conversaSelNome||'outra pessoa')+' — você só assiste';
+  }else{
+    el.classList.remove('privado');
+    el.textContent='🔊 Canal aberto — todos ouvem todos';
+  }
+  if(!podeFalarEu && typeof falando!=='undefined' && falando){
+    falando=false;
+    try{ room.localParticipant.setMicrophoneEnabled(false); }catch(e){}
+  }
+  if(typeof pintarFalar==='function') pintarFalar();
+  aplicarAssinaturasAudio();
+  aplicarAudioWebrtc();
+}
 async function presenca(){
   if (linkRevogado) return;
   try{
     const r = await fetch('/presenca',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({sala,senha,viewer:viewerId})});
+      body:JSON.stringify({sala,senha,viewer:viewerId,nome:meuNome})});
     if (await erroRevogado(r)) return;
     if(r.ok){const j=await r.json();const n=j.assistindo||0;
+      aplicarConversa(j);
+      if(podeFalarEu && !tokenVoz && room && typeof reconectarComVoz==='function') reconectarComVoz();
       document.getElementById('assistindo').textContent='👁 '+n+(n===1?' pessoa assistindo agora':' pessoas assistindo agora');
       document.getElementById('assistindoTela').textContent=n+(n===1?' assistindo':' assistindo');}
   }catch(e){}
@@ -231,7 +293,7 @@ function decodificarAdpcm(dados,pred,idx){const out=new Float32Array(dados.lengt
   idx=Math.max(0,Math.min(88,idx+INDICE[codigo]));out[n++]=pred/32768;}}
  return out;}
 async function buscarAudio(){
- if(!ouvindo || modo==='webrtc' || linkRevogado)return;
+ if(!ouvindo || !podeOuvirEu || modo==='webrtc' || linkRevogado)return;
  try{
   const r=await fetch('/audio?sala='+encodeURIComponent(sala)+'&senha='+encodeURIComponent(senha)+'&desde='+ultimoSeqAudio);
   if(r.ok){const j=await r.json();
@@ -270,15 +332,26 @@ function agendarRetryLK(ms){
   clearTimeout(timerRetryLK);
   timerRetryLK = setTimeout(()=>{ if (modo !== 'webrtc') tentarLiveKit(); }, ms);
 }
+const pubsAudio=[]; // {pub, identidade} p/ assinar/desassinar por modo
+function audioPermitido(identidade){
+  if(identidade==='motorista') return podeOuvirEu;
+  return conversaModo!=='privado'; // privado: ninguem escuta a conversa
+}
+function aplicarAssinaturasAudio(){
+  for(const p of pubsAudio){
+    try{ p.pub.setSubscribed(audioPermitido(p.identidade)); }catch(e){}
+  }
+}
 function aplicarAudioWebrtc(){
-  videoWebrtc.muted = !ouvindo;
-  if (ouvindo) videoWebrtc.play().catch(()=>{});
+  const ouvirAgora = ouvindo && podeOuvirEu;
+  videoWebrtc.muted = !ouvirAgora;
+  if (ouvirAgora) videoWebrtc.play().catch(()=>{});
   for (const el of audiosWebrtc) {
-    el.muted = !ouvindo;
+    el.muted = !ouvirAgora;
     el.volume = 1;
     // Desmutar elemento pausado nao toca: play explicito (bug do
     // audio mudo ao tocar no botao).
-    if (ouvindo) el.play().catch(()=>{});
+    if (ouvirAgora) el.play().catch(()=>{});
   }
   rotuloBotao();
 }
@@ -288,7 +361,7 @@ async function pedirToken(){
   try {
     return await fetch('/livekit-token', { method:'POST',
       headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({sala, senha, papel:'familia'}),
+      body: JSON.stringify({sala, senha, papel:'familia', viewer:viewerId, nome:meuNome}),
       signal: ctrl.signal });
   } finally { clearTimeout(t); }
 }
@@ -312,7 +385,8 @@ async function tentarLiveKit(){
       } else { iniciarJpeg(); agendarRetryLK(30000); }
       return;
     }
-    const j = await r.json(); tokenVoz=!!j.vozRetorno;
+    const j = await r.json(); tokenVoz=!!j.podeFalar;
+    aplicarConversa({conversa:j.conversa, voce:{podeFalar:j.podeFalar, podeOuvirMotorista:j.podeOuvirMotorista}});
     await conectarLiveKit(j.url, j.token);
   } catch (e) {
     tentativasLK++;
@@ -327,10 +401,15 @@ async function conectarLiveKit(url, token){
   // assinatura do video e a familia ouvia so o audio.
   const novaRoom = new LK.Room({ adaptiveStream: false, dynacast: false });
   room = novaRoom;
-  novaRoom.on(LK.RoomEvent.TrackPublished, (pub) => {
-    try { pub.setSubscribed(true); } catch (e) {}
+  novaRoom.on(LK.RoomEvent.TrackPublished, (pub, participant) => {
+    try {
+      if(pub.kind==='audio'){
+        pubsAudio.push({pub, identidade: participant ? participant.identity : ''});
+        pub.setSubscribed(audioPermitido(participant ? participant.identity : ''));
+      } else pub.setSubscribed(true);
+    } catch (e) {}
   });
-  novaRoom.on(LK.RoomEvent.TrackSubscribed, (track, pub) => {
+  novaRoom.on(LK.RoomEvent.TrackSubscribed, (track, pub, participant) => {
     if (track.kind === 'video' && pub && pub.trackName === 'traseira') {
       const vt = document.getElementById('videoTras');
       vt.style.display = 'block';
@@ -348,12 +427,14 @@ async function conectarLiveKit(url, token){
       videoWebrtc.play().catch(()=>{});
       estado.textContent = '🟢 Ao vivo — vídeo contínuo (WebRTC)';
     } else if (track.kind === 'audio') {
-      try { if (pub) pub.setSubscribed(true); } catch (e) {}
+      const identidade = participant ? participant.identity : '';
+      if(pub && !pubsAudio.some(p=>p.pub===pub)) pubsAudio.push({pub, identidade});
+      try { if (pub) pub.setSubscribed(audioPermitido(identidade)); } catch (e) {}
       const el = track.attach();
-      el.style.display = 'none'; el.muted = !ouvindo; el.volume = 1;
+      el.style.display = 'none'; el.muted = !(ouvindo && podeOuvirEu); el.volume = 1;
       el.setAttribute('playsinline', '');
       document.body.appendChild(el); audiosWebrtc.push(el);
-      if (ouvindo) { novaRoom.startAudio().catch(()=>{});
+      if (ouvindo && podeOuvirEu) { novaRoom.startAudio().catch(()=>{});
         el.play().catch(()=>{}); }
       rotuloBotao();
     }
@@ -467,6 +548,11 @@ document.getElementById('btnDownloads').onclick=async()=>{ // ultimos 60s = 2 se
  for(const s of ult){const a=document.createElement('a');a.download='';a.href='/segmento?sala='+encodeURIComponent(sala)+'&senha='+encodeURIComponent(senha)+'&id='+encodeURIComponent(s.id);document.body.appendChild(a);a.click();a.remove();await new Promise(r2=>setTimeout(r2,700));}
  }catch(e){document.getElementById('downloads').classList.add('aberto');}};
 botao.onclick=async()=>{
+ if(!podeOuvirEu){
+   const el=document.getElementById('conversaEstado');
+   el.textContent='🔒 Conversa privada com '+(conversaSelNome||'outra pessoa')+' — você vê, mas não escuta';
+   return;
+ }
  if(ouvindo){ouvindo=false;aplicarAudioWebrtc();
    if(audioCtx)await audioCtx.suspend();rotuloBotao();return;}
  ouvindo=true;rotuloBotao();
@@ -485,7 +571,10 @@ rotuloBotao();
 let falando=false, vozAutorizada=false;
 const btnFalar=document.getElementById('falar');
 function pintarFalar(){btnFalar.textContent='Falar';
- btnFalar.style.opacity=vozAutorizada?'1':'.45';
+ btnFalar.style.opacity=podeFalarEu?'1':'.45';
+ btnFalar.title=podeFalarEu?'Falar com o motorista'
+   :(conversaModo==='privado'?'Conversa privada com outra pessoa — você só assiste'
+     :'O motorista ainda não liberou a voz');
  btnFalar.style.background=falando?'#c62828':'rgba(0,0,0,.65)';}
 async function reconectarComVoz(){
  if(reconectandoVoz)return; reconectandoVoz=true;
@@ -494,14 +583,21 @@ async function reconectarComVoz(){
    await tentarLiveKit();
  }finally{ reconectandoVoz=false; pintarFalar(); }
 }
-setInterval(async()=>{try{const r=await fetch('/localizacao?sala='+encodeURIComponent(sala)+'&senha='+encodeURIComponent(senha));
- if(r.ok){const j=await r.json();const antes=vozAutorizada;vozAutorizada=!!j.vozRetorno;
-  if(!vozAutorizada&&falando){falando=false;try{await room.localParticipant.setMicrophoneEnabled(false);}catch(e){}}
+ setInterval(async()=>{try{const r=await fetch('/localizacao?sala='+encodeURIComponent(sala)+'&senha='+encodeURIComponent(senha));
+ if(r.ok){const j=await r.json();vozAutorizada=!!j.vozRetorno;
+  if(j.conversa && !podeFalarEu && j.conversa.modo==='privado' && j.conversa.selecionadoId===viewerId && vozAutorizada){
+    // selecionado no meio: heartbeat /presenca confirma e renova token
+  }
   pintarFalar();
-  if(vozAutorizada&&!tokenVoz&&room) reconectarComVoz();
  }}catch(e){}},3000);
 btnFalar.onclick=async()=>{
- if(!vozAutorizada){pintarFalar();return;}
+ if(!podeFalarEu){
+   const el=document.getElementById('conversaEstado');
+   el.textContent = conversaModo==='privado'
+     ? '🔒 Privado com '+(conversaSelNome||'outra pessoa')+' — Falar bloqueado para você'
+     : '🔇 O motorista ainda não liberou a voz de quem assiste';
+   pintarFalar(); return;
+ }
  if(!room||!tokenVoz){await reconectarComVoz();}
  if(!room){pintarFalar();return;}
  falando=!falando;
