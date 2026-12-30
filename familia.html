@@ -643,8 +643,8 @@ async function conectarLiveKit(url, token){
     // AEC ligado (sem eco), mono 48kHz alta qualidade.
     // v1.0.34 som ESTEREO SEM FILTRO amplificado: nenhum
     // processamento no microfone de quem assiste/fala.
-    audioCaptureDefaults: { echoCancellation: false, noiseSuppression: true, // v1.0.37 filtro de ruido
-      autoGainControl: false, channelCount: { ideal: 2 }, sampleRate: 48000 },
+    audioCaptureDefaults: { echoCancellation: true, noiseSuppression: true, // v1.0.39 eco+ruido
+      autoGainControl: true, channelCount: { ideal: 1 }, sampleRate: 48000 }, // v1.0.39 ganho automatico LIGADO: voz de quem fala chega ALTA no carro (antes desligado = motorista nao escutava); mono evita cancelamento de fase
     publishDefaults: { dtx: false, red: true,
       audioPreset: (LK.AudioPresets && LK.AudioPresets.musicHighQuality) || undefined } });
   room = novaRoom;
@@ -927,7 +927,10 @@ btnFalar.onclick=async()=>{
  if(!room||!tokenVoz){await reconectarComVoz();}
  if(!room){pintarFalar();return;}
  falando=!falando;
- try{await room.localParticipant.setMicrophoneEnabled(falando);}
+ try{await room.localParticipant.setMicrophoneEnabled(falando);
+   // v1.0.39 garante trilha DESMUTADA de verdade
+   if(falando){const pub=room.localParticipant.getTrackPublication(LK.Track.Source.Microphone);
+     if(pub){try{await pub.unmute();}catch(e){}}}}
  catch(e){ // token sem publicar: renova e tenta de novo
    if(falando){tokenVoz=false;await reconectarComVoz();
      try{await room.localParticipant.setMicrophoneEnabled(true);}catch(e2){falando=false;}}
