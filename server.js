@@ -33,20 +33,22 @@ function persistir(){
   if(persistTimer) return;
   persistTimer=setTimeout(()=>{persistTimer=null;
     try{ const out={};
-      for(const [k,v] of salas){ if(!v.localizacao&&!v.quadros) continue;
+      for(const [k,v] of salas){ if(revogadas.has(k)) continue; if(!v.localizacao&&!v.quadros) continue;
         out[k]={senhaHash:v.senhaHash||hashSenha(v.senha),localizacao:v.localizacao,
           ultimaAtividadeMotorista:v.ultimaAtividadeMotorista,
           desconectadoEm:v.desconectadoEm||0,fraseAdministrador:v.fraseAdministrador||'',
           quadros:v.quadros?{frente:v.quadros.frente?{em:v.quadros.frente.em,jpg:v.quadros.frente.jpg.toString('base64')}:null,
             tras:v.quadros.tras?{em:v.quadros.tras.em,jpg:v.quadros.tras.jpg.toString('base64')}:null}:null};}
-      fs.writeFileSync(ARQ_ULTIMOS+'.tmp',JSON.stringify(out));
+      out.__revogadas={}; for(const [k,v] of revogadas) out.__revogadas[k]=v;
+      fs.writeFileSync(ARQ_ULTIMOS+'.tmp',JSON.stringify(out),{mode:0o600});
       fs.renameSync(ARQ_ULTIMOS+'.tmp',ARQ_ULTIMOS);
     }catch(e){console.log('persistir ultimos falhou: '+e.message);}
   },2000);
 }
 function carregarUltimos(){
   try{ const out=JSON.parse(fs.readFileSync(ARQ_ULTIMOS,'utf8'));
-    for(const k of Object.keys(out)){ const v=out[k];
+    if(out.__revogadas) for(const k of Object.keys(out.__revogadas)) revogadas.set(k,out.__revogadas[k]);
+    for(const k of Object.keys(out)){ if(k==='__revogadas') continue; const v=out[k];
       const q=v.quadros?{frente:v.quadros.frente?{em:v.quadros.frente.em,jpg:Buffer.from(v.quadros.frente.jpg,'base64')}:null,
         tras:v.quadros.tras?{em:v.quadros.tras.em,jpg:Buffer.from(v.quadros.tras.jpg,'base64')}:null}:null;
       salas.set(k,{senha:null,senhaHash:v.senhaHash,expira:Date.now()+30*24*3600*1000,
@@ -66,6 +68,7 @@ function linkRevogado(sala, senha) {
 function json(res, code, obj) {
   const body = JSON.stringify(obj);
   res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8',
+    'Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Cache-Control':'no-store',
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Headers': 'Content-Type',
     'Access-Control-Allow-Methods': 'GET,POST,OPTIONS' });
@@ -73,10 +76,13 @@ function json(res, code, obj) {
 }
 function lerBody(req) {
   return new Promise((resolve) => {
-    let d = '';
-    req.on('data', (c) => { d += c; if (d.length > 200000) req.destroy(); });
-    req.on('end', () => { try { resolve(JSON.parse(d || '{}')); }
-      catch (e) { resolve({}); } });
+    let d = ''; let feito=false;
+    const fim=(v)=>{ if(!feito){feito=true;resolve(v);} };
+    req.on('data', (c) => { d += c; if (d.length > 200000){ fim({}); req.destroy(); } });
+    req.on('end', () => { try { fim(JSON.parse(d || '{}')); }
+      catch (e) { fim({}); } });
+    req.on('error',()=>fim({})); req.on('close',()=>fim({}));
+    setTimeout(()=>fim({}),10000).unref();
   });
 }
 function salaValida(sala, senha, criar) {
@@ -88,7 +94,8 @@ function salaValida(sala, senha, criar) {
           localizacao: null, sinais: [], quadro: null, quadroEm: 0, quadros: null, senhaHash: hashSenha(senha), audios: [], clientes: new Set(), espectadores: new Map() };
     salas.set(sala, s);
   }
-  if (!s || (s.senha ? s.senha !== senha : s.senhaHash !== hashSenha(senha))) return null;
+  const hashOk=s&&crypto.timingSafeEqual(Buffer.from(hashSenha(senha||'')),(Buffer.from(s.senhaHash||hashSenha(s.senha||''))));
+  if (!s || !hashOk) return null;
   if (criar && !s.senha) s.senha = senha;
   const motoristaConectado=[...s.clientes].some((c)=>c.papel==='motorista');
   if (s.expira < agora && !motoristaConectado) return null;
@@ -364,7 +371,8 @@ const server = http.createServer(async (req, res) => {
     // pagina nova na hora, sem cache velho no navegador.
     const html = fs.readFileSync(path.join(__dirname, 'familia.html'));
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8',
-      'Cache-Control': 'no-store' });
+      'Cache-Control': 'no-store','Referrer-Policy':'no-referrer',
+      'X-Content-Type-Options':'nosniff','X-Frame-Options':'SAMEORIGIN' });
     return res.end(html);
   }
   // Token LiveKit: motorista (publica câmera+áudio, pode criar a sala
@@ -419,7 +427,7 @@ const server = http.createServer(async (req, res) => {
         || Math.abs(lat) > 90 || Math.abs(lon) > 180)
       return json(res, 400, { erro: 'coordenada invalida' });
     s.localizacao = { lat, lon,
-      quando: Number(b.quando) || Date.now(),
+      quando: Math.min(Number(b.quando) || Date.now(), Date.now()), // v1.0.45 relogio cliente nao finge frescor
       precisao: Math.max(0, Math.round(Number(b.precisao) || 0)),
       // -1 = GPS sem leitura de velocidade (pagina mostra --);
       // teto de 70 m/s (252 km/h) contra valor absurdo.
@@ -517,10 +525,10 @@ const server = http.createServer(async (req, res) => {
     try{fs.mkdirSync(dir,{recursive:true});}catch(e){}
     const arq=path.join(dir,id+'.mp4'); const out=fs.createWriteStream(arq);
     let total=0, grande=false;
-    req.on('data',(c)=>{total+=c.length; if(total>25*1024*1024){grande=true;req.destroy();} else out.write(c);});
+    req.on('data',(c)=>{total+=c.length; if(total>25*1024*1024){grande=true;try{out.destroy();fs.unlinkSync(arq);}catch(e){} req.destroy();} else out.write(c);});
     req.on('end',()=>{out.end(()=>{ if(grande){try{fs.unlinkSync(arq)}catch(e){} return json(res,413,{erro:'segmento grande'});}
       if(!sala.segmentos)sala.segmentos=[];
-      sala.segmentos.push({id,camera:cam,nome,quando:Number(u.searchParams.get('quando'))||Date.now(),bytes:total,arq});
+      sala.segmentos.push({id,camera:cam,nome,quando:Math.min(Number(u.searchParams.get('quando'))||Date.now(),Date.now()),bytes:total,arq});
       const corte=Date.now()-24*3600*1000;
       for(const sgm of sala.segmentos.filter(x=>x.quando<corte)){try{fs.unlinkSync(sgm.arq)}catch(e){}}
       sala.segmentos=sala.segmentos.filter(x=>x.quando>=corte);
@@ -543,7 +551,8 @@ const server = http.createServer(async (req, res) => {
     const sala=salaValida(u.searchParams.get('sala'),u.searchParams.get('senha'),false);
     if(!sala) return recusar(res,u.searchParams.get('sala'),u.searchParams.get('senha'));
     const sgm=(sala.segmentos||[]).find(x=>x.id===u.searchParams.get('id'));
-    if(!sgm||!fs.existsSync(sgm.arq)) return json(res,404,{erro:'segmento nao encontrado'});
+    if(!sgm||!fs.existsSync(sgm.arq)||sgm.quando<Date.now()-24*3600*1000)
+      return json(res,404,{erro:'segmento nao encontrado ou expirado'});
     res.writeHead(200,{'Content-Type':'video/mp4','Content-Length':fs.statSync(sgm.arq).size,
       'Content-Disposition':'attachment; filename="'+sgm.nome+'"','Cache-Control':'no-store'});
     return fs.createReadStream(sgm.arq).pipe(res);
@@ -713,7 +722,9 @@ server.on('upgrade', (req, socket) => {
   const aceite = crypto.createHash('sha1').update(chave + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
   socket.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ' + aceite + '\r\n\r\n');
   socket.setNoDelay(true);
+  if (sala.clientes.size >= 30) return socket.destroy();
   const cliente = { socket, papel }; sala.clientes.add(cliente);
+  socket.setTimeout(120000,()=>{try{socket.destroy();}catch(e){}});
   if (papel === 'familia' && sala.quadro) {
     const pacote = Buffer.concat([Buffer.from([1]), sala.quadro]);
     wsEnviar(socket, pacote); // ultimo quadro na hora, sem tela preta esperando
@@ -726,6 +737,7 @@ server.on('upgrade', (req, socket) => {
       let tam = resto[1] & 127; let pos = 2;
       if (tam === 126) { if (resto.length < 4) return; tam = resto.readUInt16BE(2); pos = 4; }
       else if (tam === 127) { if (resto.length < 10) return; tam = Number(resto.readBigUInt64BE(2)); pos = 10; }
+      if (tam > 1048576) return socket.destroy(); // v1.0.45 frame max 1MB anti-DoS
       const mascara = mascarado ? resto.slice(pos, pos + 4) : null; if (mascarado) pos += 4;
       if (resto.length < pos + tam) return;
       const dados = Buffer.from(resto.slice(pos, pos + tam));
