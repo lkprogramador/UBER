@@ -120,15 +120,17 @@ function recusar(res, sala, senha) {
 // devolvido no heartbeat /presenca p/ valer em segundos sem
 // recarregar a pagina.
 function conversaDe(s) {
-  if (!s.conversa) s.conversa = { modo: 'todos', selecionadoId: '', selecionadoNome: '', atualizadoEm: 0 };
+  if (!s.conversa) s.conversa = { modo: 'privado', selecionadoId: '', selecionadoNome: '', atualizadoEm: 0 }; // v1.0.41 padrao PRIVADO
   return s.conversa;
 }
 function aplicarConversa(s, modo, selecionadoId, selecionadoNome) {
   const c = conversaDe(s);
-  c.modo = modo === 'privado' ? 'privado' : 'todos';
+  // v1.0.41: canal so abre com 'todos' EXPLICITO do motorista;
+  // qualquer outro valor cai em privado (nunca abre sozinho).
+  c.modo = modo === 'todos' ? 'todos' : 'privado';
   c.selecionadoId = String(selecionadoId || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 80);
   c.selecionadoNome = String(selecionadoNome || '').replace(/[\r\n\t"\\]/g, ' ').trim().slice(0, 40);
-  if (c.modo === 'todos') { /* mantem selecionado p/ voltar rapido */ }
+  if (c.modo === 'todos') { c.selecionadoId = ''; c.selecionadoNome = ''; }
   c.atualizadoEm = Date.now();
   return c;
 }

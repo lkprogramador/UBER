@@ -219,7 +219,7 @@
     </section>
     <section class="card">
       <h2>Conversa</h2>
-      <div id="conversaEstado">🔊 Canal aberto — todos ouvem todos</div>
+      <div id="conversaEstado">🔒 Privado — aguardando o motorista escolher com quem conversar</div>
       <div class="dica">Use <b>Ouvir</b> para escutar o carro e <b>Falar</b> para falar com o motorista (quando ele liberar). Conversa privada: só a pessoa escolhida pelo motorista escuta.</div>
     </section>
     <section class="card">
@@ -391,11 +391,11 @@ document.getElementById('nomeSalvar').onclick = ()=>{
 };
 if(!meuNome) pedirNome();
 // v1.0.28 estado da conversa vindo do servidor (heartbeat):
-let conversaModo='todos', conversaSelId='', conversaSelNome='';
-let podeFalarEu=false, podeOuvirEu=true;
+let conversaModo='privado', conversaSelId='', conversaSelNome=''; // v1.0.41 padrao PRIVADO
+let podeFalarEu=false, podeOuvirEu=false;
 function aplicarConversa(j){
   if(!j) return;
-  if(j.conversa){ conversaModo=j.conversa.modo||'todos';
+  if(j.conversa){ conversaModo=j.conversa.modo==='todos'?'todos':'privado';
     conversaSelId=j.conversa.selecionadoId||'';
     conversaSelNome=j.conversa.selecionadoNome||''; }
   if(j.voce){ podeFalarEu=!!j.voce.podeFalar; podeOuvirEu=!!j.voce.podeOuvirMotorista; }
@@ -404,7 +404,9 @@ function aplicarConversa(j){
     el.classList.add('privado');
     el.textContent = podeOuvirEu
       ? '🔒 Privado com você — ninguém mais escuta'
-      : '🔒 Privado com '+(conversaSelNome||'outra pessoa')+' — você só assiste';
+      : conversaSelNome
+        ? '🔒 Privado com '+conversaSelNome+' — você só assiste'
+        : '🔒 Privado — aguardando o motorista escolher com quem conversar (você só assiste)';
   }else{
     el.classList.remove('privado');
     el.textContent='🔊 Canal aberto — todos ouvem todos';
@@ -871,7 +873,7 @@ document.getElementById('btnDownloads').onclick=async()=>{ // v1.0.35 ultimos 60
 botao.onclick=async()=>{
  if(!podeOuvirEu){
    const el=document.getElementById('conversaEstado');
-   el.textContent='🔒 Conversa privada com '+(conversaSelNome||'outra pessoa')+' — você vê, mas não escuta';
+   el.textContent=conversaSelNome?'🔒 Conversa privada com '+conversaSelNome+' — você vê, mas não escuta':'🔒 Privado — aguardando o motorista escolher com quem conversar';
    return;
  }
  if(ouvindo){ouvindo=false;aplicarAudioWebrtc();
@@ -917,7 +919,7 @@ btnFalar.onclick=async()=>{
  if(!podeFalarEu){
    const el=document.getElementById('conversaEstado');
    el.textContent = conversaModo==='privado'
-     ? '🔒 Privado com '+(conversaSelNome||'outra pessoa')+' — Falar bloqueado para você'
+     ? (conversaSelNome?'🔒 Privado com '+conversaSelNome+' — Falar bloqueado para você':'🔒 Privado — aguardando o motorista escolher com quem conversar')
      : '🔇 O motorista ainda não liberou a voz de quem assiste';
    pintarFalar(); return;
  }
