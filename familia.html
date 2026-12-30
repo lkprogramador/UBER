@@ -336,6 +336,7 @@ function agendarRetryLK(ms){
   timerRetryLK = setTimeout(()=>{ if (modo !== 'webrtc') tentarLiveKit(); }, ms);
 }
 const pubsAudio=[]; // {pub, identidade} p/ assinar/desassinar por modo
+let pubVideoFrente=null, pubVideoTras=null; // v1.0.30 vigia anti-tela-preta
 function audioPermitido(identidade){
   if(identidade==='motorista') return podeOuvirEu;
   return conversaModo!=='privado'; // privado: ninguem escuta a conversa
@@ -425,11 +426,13 @@ async function conectarLiveKit(url, token){
   });
   novaRoom.on(LK.RoomEvent.TrackSubscribed, (track, pub, participant) => {
     if (track.kind === 'video' && pub && pub.trackName === 'traseira') {
+      pubVideoTras = pub;
       const vt = document.getElementById('videoTras');
       vt.style.display = 'block';
       document.getElementById('rotuloTras').style.display = 'block';
       track.attach(vt); vt.muted = true; vt.play().catch(()=>{});
     } else if (track.kind === 'video') {
+      pubVideoFrente = pub;
       clearTimeout(timerSemVideo);
       // Mostra o <video> ANTES de anexar (nunca anexar escondido).
       video.style.display = 'none'; videoWebrtc.style.display = 'block';
@@ -516,6 +519,37 @@ async function conectarLiveKit(url, token){
     timerSemVideo = setTimeout(()=>{ if (modo !== 'webrtc') iniciarJpeg(); }, 12000);
   }
 }
+// v1.0.30 VIGIA ANTI-TELA-PRETA: quem assiste nao precisa mais pedir
+// p/ desconectar/conectar. Se o quadro parar (currentTime congelado ou
+// videoWidth=0) por ~8s com a sala conectada: 1a vez reanexa a trilha e
+// pede qualidade alta (forca quadro-chave); se continuar preto, derruba
+// SO a conexao desta pagina e reconecta com token novo (o motorista nem
+// percebe, a transmissao dele nao para).
+let ultimoTempoVideo=-1, videoParadoDesde=0, recuperacoesVideo=0;
+setInterval(()=>{
+  if(modo!=='webrtc'||linkRevogado||document.hidden){videoParadoDesde=0;return;}
+  const andando=videoWebrtc.videoWidth>0&&!videoWebrtc.paused
+    &&Math.abs(videoWebrtc.currentTime-ultimoTempoVideo)>0.01;
+  ultimoTempoVideo=videoWebrtc.currentTime;
+  if(andando){videoParadoDesde=0;recuperacoesVideo=0;return;}
+  if(!videoParadoDesde){videoParadoDesde=Date.now();return;}
+  if(Date.now()-videoParadoDesde<8000)return;
+  videoParadoDesde=Date.now(); recuperacoesVideo++;
+  estado.textContent='Recuperando o vídeo…';
+  try{
+    if(recuperacoesVideo===1&&pubVideoFrente&&pubVideoFrente.track){
+      pubVideoFrente.setSubscribed(true);
+      if(pubVideoFrente.setVideoQuality&&window.LivekitClient)
+        pubVideoFrente.setVideoQuality(window.LivekitClient.VideoQuality.HIGH);
+      pubVideoFrente.track.attach(videoWebrtc);
+      videoWebrtc.muted=true; videoWebrtc.play().catch(()=>{});
+      if(pubVideoTras&&pubVideoTras.track){
+        const vt=document.getElementById('videoTras');
+        pubVideoTras.track.attach(vt); vt.muted=true; vt.play().catch(()=>{});
+      }
+    }else if(room){ room.disconnect(); } // Disconnected agenda token novo
+  }catch(e){ try{ if(room) room.disconnect(); }catch(_){} }
+},2000);
 setInterval(()=>{ // indicador de resolução/qualidade do WebRTC
   if (modo === 'webrtc' && videoWebrtc.videoWidth) {
     qualidadeEl.textContent = '• WebRTC ' + videoWebrtc.videoWidth + '×' + videoWebrtc.videoHeight
