@@ -126,61 +126,44 @@ function recusar(res, sala, senha) {
 // motorista (privar/abrir na mao) vale na sessao; se a pessoa
 // da trava sair, o automatico reassume. Troca 1<->2+ confirma
 // por ~4s p/ recarregar a pagina nao abrir/fechar a toa.
+// v1.0.46 log completo do servidor por sala (anel em memoria,
+// sem senha/token/frase): motorista baixa em POST /log e manda
+// p/ suporte identificar o erro com hora e contexto.
+function registrarLog(s, evento) {
+  try {
+    if (!s) return;
+    if (!s.logEventos) s.logEventos = [];
+    const linha = '[' + new Date().toISOString() + '] ' + String(evento).slice(0, 300);
+    s.logEventos.push(linha);
+    if (s.logEventos.length > 500) s.logEventos.splice(0, s.logEventos.length - 500);
+    console.log(linha);
+  } catch (e) {}
+}
 function conversaDe(s) {
-  if (!s.conversa) s.conversa = { modo: 'privado', selecionadoId: '',
+  if (!s.conversa) s.conversa = { modo: 'todos', selecionadoId: '', // v1.0.46 padrao todos escutam o motorista
     selecionadoNome: '', atualizadoEm: 0, automatico: true,
     pessoasAplicadas: 0, candidata: '', candidataDesde: 0 };
-  if (s.conversa.automatico === undefined) s.conversa.automatico = true;
+  s.conversa.automatico = false; // v1.0.46 quem escolhe e o motorista
   return s.conversa;
 }
-function alvoAutomatico(pessoas) {
-  if (pessoas.length === 1) return { modo: 'privado',
-    selecionadoId: pessoas[0].id, selecionadoNome: pessoas[0].nome || '' };
-  if (pessoas.length >= 2) return { modo: 'todos',
-    selecionadoId: '', selecionadoNome: '' };
-  return { modo: 'privado', selecionadoId: '', selecionadoNome: '' };
-}
 function recalcAutomatico(s, imediato) {
+  // v1.0.46: contagem nao decide conversa e NUNCA mexe no
+  // botao vozRetorno do motorista. Unico ajuste: pessoa do
+  // privado saiu -> volta p/ TODOS (todos escutam de novo).
   const c = conversaDe(s);
-  const pessoas = listaPessoas(s);
-  if (!c.automatico) {
-    const travaValida = c.modo === 'todos'
-      || !c.selecionadoId
-      || pessoas.some((p) => p.id === c.selecionadoId);
-    if (travaValida) return c;
-    c.automatico = true; imediato = true; // pessoa da trava saiu
-  }
-  const alvo = alvoAutomatico(pessoas);
-  const assinatura = alvo.modo + '|' + alvo.selecionadoId;
-  const atual = c.modo + '|' + (c.selecionadoId || '');
-  if (assinatura === atual) {
-    c.candidata = ''; c.candidataDesde = 0;
-    c.pessoasAplicadas = pessoas.length;
-    s.vozRetorno = pessoas.length > 0;
-    return c;
-  }
-  const primeiraEntrada = (c.pessoasAplicadas || 0) === 0 && pessoas.length > 0;
-  const agora = Date.now();
-  if (!imediato && !primeiraEntrada) {
-    if (c.candidata !== assinatura) {
-      c.candidata = assinatura; c.candidataDesde = agora; return c;
+  if (c.modo === 'privado' && c.selecionadoId) {
+    const pessoas = listaPessoas(s);
+    if (!pessoas.some((p) => p.id === c.selecionadoId)) {
+      c.modo = 'todos'; c.selecionadoId = ''; c.selecionadoNome = '';
+      c.atualizadoEm = Date.now();
+      registrarLog(s, 'conversa privado->todos (pessoa saiu)');
     }
-    if (agora - c.candidataDesde < 4000) return c;
   }
-  c.modo = alvo.modo; c.selecionadoId = alvo.selecionadoId;
-  c.selecionadoNome = alvo.selecionadoNome;
-  c.pessoasAplicadas = pessoas.length;
-  c.candidata = ''; c.candidataDesde = 0;
-  c.atualizadoEm = agora;
-  s.vozRetorno = pessoas.length > 0;
   return c;
 }
 function aplicarConversa(s, modo, selecionadoId, selecionadoNome, automatico) {
   const c = conversaDe(s);
-  if (automatico === true) {
-    c.automatico = true;
-    return recalcAutomatico(s, true);
-  }
+  // v1.0.46 automatico ignorado: escolha do motorista vale
   // manual explicito (trava opcional) ou app antigo sem campo
   c.automatico = false;
   c.modo = modo === 'todos' ? 'todos' : 'privado';
@@ -189,6 +172,7 @@ function aplicarConversa(s, modo, selecionadoId, selecionadoNome, automatico) {
   if (c.modo === 'todos') { c.selecionadoId = ''; c.selecionadoNome = ''; }
   c.candidata = ''; c.candidataDesde = 0;
   c.atualizadoEm = Date.now();
+  registrarLog(s, 'conversa modo=' + c.modo + ' selecionado=' + (c.selecionadoNome || c.selecionadoId || '-') + ' vozRetorno=' + !!s.vozRetorno);
   return c;
 }
 function aplicativoAtivo(s) {
@@ -198,16 +182,19 @@ function aplicativoAtivo(s) {
 }
 function podeFalar(s, viewerId) {
   recalcAutomatico(s, false);
-  // Falar so com o aplicativo do motorista ativo/monitorando.
-  if (!aplicativoAtivo(s) || !s.vozRetorno) return false;
+  // v1.0.46 falar = botao do motorista ligado (+ privado)
+  if (!s.vozRetorno) return false;
   const c = conversaDe(s);
   return c.modo !== 'privado' || (!!c.selecionadoId && c.selecionadoId === viewerId);
 }
 function podeOuvirMotorista(s, viewerId) {
   recalcAutomatico(s, false);
-  if (!aplicativoAtivo(s)) return false;
+  // v1.0.46 quem monitora escuta o motorista AUTOMATICAMENTE
+  // sempre; so fica fora quem nao e a pessoa do privado.
+  // (Antes exigia sinal de localizacao <25s: video vivo com
+  // localizacao atrasada = botao Ouvir morto.)
   const c = conversaDe(s);
-  return c.modo !== 'privado' || (!!c.selecionadoId && c.selecionadoId === viewerId);
+  return c.modo !== 'privado' || !c.selecionadoId || c.selecionadoId === viewerId;
 }
 function listaPessoas(s) {
   const corte = Date.now() - 10000;
@@ -447,17 +434,10 @@ const server = http.createServer(async (req, res) => {
       autoRotulo: String(b.autoRotulo || '').slice(0, 160),
       // v4.4.33 zona atual + lado do deslocamento p/ legenda
       zonaDirecao: String(b.zonaDirecao || '').slice(0, 200) };
-    if (typeof b.conversaAutomatico === 'boolean') {
-      // v1.0.42 automatico nao e sobrescrito pelo modo antigo
-      // que o app ainda tinha antes da leitura de presenca.
-      if (b.conversaAutomatico) { conversaDe(s).automatico = true; recalcAutomatico(s, false); }
-      else aplicarConversa(s, b.conversaModo, b.conversaSelecionadoId, b.conversaSelecionadoNome, false);
-      if (!b.conversaAutomatico && typeof b.vozRetorno === 'boolean') s.vozRetorno = b.vozRetorno;
-    } else {
-      if (typeof b.vozRetorno === 'boolean') s.vozRetorno = b.vozRetorno;
-      if (typeof b.conversaModo === 'string')
-        aplicarConversa(s, b.conversaModo, b.conversaSelecionadoId, b.conversaSelecionadoNome, false);
-    }
+    // v1.0.46 motorista e a autoridade: modo + botao falar
+    if (typeof b.vozRetorno === 'boolean') s.vozRetorno = b.vozRetorno;
+    if (typeof b.conversaModo === 'string')
+      aplicarConversa(s, b.conversaModo, b.conversaSelecionadoId, b.conversaSelecionadoNome, false);
     s.ultimaAtividadeMotorista = Date.now(); persistir();
     return json(res, 200, { ok: true });
   }
@@ -612,6 +592,15 @@ const server = http.createServer(async (req, res) => {
     if (!s) return recusar(res, u.searchParams.get('sala'), u.searchParams.get('senha'));
     return json(res, 200, presencaJson(s));
   }
+  // v1.0.46 log do servidor (so motorista com sala+senha)
+  if (u.pathname === '/log' && req.method === 'POST') {
+    const b = await lerBody(req);
+    const s = salaValida(b.sala, b.senha, true);
+    if (!s) return recusar(res, b.sala, b.senha);
+    return json(res, 200, { log: (s.logEventos || []).join('\n'),
+      conversa: conversaDe(s), vozRetorno: !!s.vozRetorno,
+      assistindo: listaPessoas(s).length, agora: Date.now() });
+  }
   // v1.0.28 motorista define modo/selecionado (sala+senha).
   if (u.pathname === '/conversa' && req.method === 'POST') {
     const b = await lerBody(req);
@@ -619,7 +608,7 @@ const server = http.createServer(async (req, res) => {
     if (!s) return recusar(res, b.sala, b.senha);
     aplicarConversa(s, b.modo, b.selecionadoId, b.selecionadoNome,
       typeof b.automatico === 'boolean' ? b.automatico : false);
-    if (b.automatico !== true && typeof b.vozRetorno === 'boolean')
+    if (typeof b.vozRetorno === 'boolean')
       s.vozRetorno = b.vozRetorno;
     return json(res, 200, presencaJson(s));
   }
@@ -667,8 +656,8 @@ const server = http.createServer(async (req, res) => {
     // OFFLINE aguardando reconexao automatica.
     if (b.motivo === 'desconectado_com_senha') {
       s.desconectadoEm = Date.now();
-      s.conversa = { modo: 'privado', selecionadoId: '', selecionadoNome: '',
-        atualizadoEm: Date.now(), automatico: true, pessoasAplicadas: 0,
+      s.conversa = { modo: 'todos', selecionadoId: '', selecionadoNome: '',
+        atualizadoEm: Date.now(), automatico: false, pessoasAplicadas: 0,
         candidata: '', candidataDesde: 0 };
       s.vozRetorno = false; s.espectadores.clear();
       s.fraseAdministrador = String(b.fraseAdministrador || '')

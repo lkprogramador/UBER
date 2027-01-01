@@ -219,8 +219,8 @@
     </section>
     <section class="card">
       <h2>Conversa</h2>
-      <div id="conversaEstado">🤖 Automático — uma pessoa: privado; mais de uma: canal aberto</div>
-      <div class="dica">Monitorando: vídeo, <b>Ouvir</b> e localização em tempo real. <b>Falar</b> só com o aplicativo do motorista ativo. Uma pessoa = túnel privado; mais de uma = canal aberto para todos; fora do túnel, a pessoa continua monitorando vídeo e localização.</div>
+      <div id="conversaEstado">🔊 Você escuta o motorista automaticamente</div>
+      <div class="dica">Você <b>escuta o motorista automaticamente</b>. <b>Falar</b> só quando ele liberar no aplicativo. Se ele escolher falar só com uma pessoa, o resto continua vendo vídeo e localização, no mudo.</div>
     </section>
     <section class="card">
       <h2>Câmera</h2>
@@ -274,7 +274,7 @@ const videoWebrtc = document.getElementById('videoWebrtc'); // <video> WebRTC/Li
 const qualidadeEl = document.getElementById('qualidade');
 // modo: 'iniciando' | 'webrtc' | 'jpeg'. O JPEG é o comportamento
 // antigo e continua inteiro como fallback automático.
-let modo = 'iniciando', jpegAtivo = false, ouvindo = false, tokenVoz=false, reconectandoVoz=false;
+let modo = 'iniciando', jpegAtivo = false, ouvindo = true, // v1.0.46 escuta automatica (navegador libera som no 1o toque) tokenVoz=false, reconectandoVoz=false;
 let linkRevogado = false;
 // v4.4.26: link revogado pelo motorista = para tudo e avisa claro,
 // sem ficar tentando para sempre.
@@ -391,8 +391,8 @@ document.getElementById('nomeSalvar').onclick = ()=>{
 };
 if(!meuNome) pedirNome();
 // v1.0.28 estado da conversa vindo do servidor (heartbeat):
-let conversaModo='privado', conversaSelId='', conversaSelNome='', conversaAutomatico=true; // v1.0.42 automatico
-let podeFalarEu=false, podeOuvirEu=false;
+let conversaModo='todos', conversaSelId='', conversaSelNome='', conversaAutomatico=false; // v1.0.42 automatico
+let podeFalarEu=false, podeOuvirEu=true; // v1.0.46 escuta padrao ligada
 function aplicarConversa(j){
   if(!j) return;
   if(j.conversa){ conversaModo=j.conversa.modo==='todos'?'todos':'privado';
@@ -401,18 +401,14 @@ function aplicarConversa(j){
     conversaAutomatico=j.conversa.automatico!==false; }
   if(j.voce){ podeFalarEu=!!j.voce.podeFalar; podeOuvirEu=!!j.voce.podeOuvirMotorista; }
   const el=document.getElementById('conversaEstado');
-  if(conversaModo==='privado'){
+  if(conversaModo==='privado'&&conversaSelId){
     el.classList.add('privado');
     el.textContent = podeOuvirEu
-      ? (conversaAutomatico?'🤖 Automático — 🔒 Túnel privado com você (o resto só monitora)':'🔒 Túnel privado com você (o resto só monitora)')
-      : conversaSelNome
-        ? '🔒 Túnel privado com '+conversaSelNome+' — você continua monitorando vídeo e localização'
-        : '🤖 Automático — aguardando entrar (1 pessoa = túnel privado, 2+ = todos)';
+      ? '🔒 Conversa privada só com você e o motorista'
+      : '🔒 O motorista está em conversa privada com '+(conversaSelNome||'outra pessoa')+' — você vê vídeo e localização, no mudo';
   }else{
     el.classList.remove('privado');
-    el.textContent=conversaAutomatico
-      ? '🤖 Automático — 🔊 Canal aberto (mais de uma pessoa: todos ouvem todos)'
-      : '🔊 Canal aberto — todos ouvem todos';
+    el.textContent='🔊 Você escuta o motorista automaticamente'+(podeFalarEu?' — pode falar com ele':'');
   }
   if(!podeFalarEu && typeof falando!=='undefined' && falando){
     falando=false;
@@ -458,7 +454,7 @@ async function presenca(){
       document.getElementById('assistindo').textContent='👁 '+n+(n===1?' pessoa assistindo agora':' pessoas assistindo agora');
       document.getElementById('assistindoTela').textContent=n+(n===1?' assistindo':' assistindo');}
   }catch(e){}
-  if (!linkRevogado) setTimeout(presenca,2000);
+  if (!linkRevogado) setTimeout(presenca,3000); // v1.0.46 leve: presenca expira em 10s
 }
 
 // ---------- fallback JPEG + áudio ADPCM (código antigo, intacto) ----------
@@ -690,8 +686,8 @@ async function conectarLiveKit(url, token){
         audioPorTrilha.set(track.sid, el);
       }
       trilhasAudio.set(track.sid,{track, identidade});
-      el.muted = !(ouvindo && podeOuvirEu);
-      if (ouvindo && podeOuvirEu) { novaRoom.startAudio().catch(()=>{});
+      el.muted = !(ouvindo && audioPermitido(identidade));
+      if (ouvindo && audioPermitido(identidade)) { novaRoom.startAudio().catch(()=>{});
         aplicarAudioWebrtc(); }
       rotuloBotao();
     }
@@ -876,7 +872,7 @@ document.getElementById('btnDownloads').onclick=async()=>{ // v1.0.35 ultimos 60
 botao.onclick=async()=>{
  if(!podeOuvirEu){
    const el=document.getElementById('conversaEstado');
-   el.textContent=conversaSelNome?'🔒 Conversa privada com '+conversaSelNome+' — você vê, mas não escuta':'🤖 Automático — uma pessoa: privado; mais de uma: canal aberto';
+   el.textContent='🔒 Conversa privada com '+(conversaSelNome||'outra pessoa')+' — você vê vídeo e localização, no mudo';
    return;
  }
  if(ouvindo){ouvindo=false;aplicarAudioWebrtc();
@@ -893,6 +889,12 @@ botao.onclick=async()=>{
    proximoAudio=audioCtx.currentTime+0.25;buscarAudio();
  }};
 rotuloBotao();
+// v1.0.46 escuta automatica: navegador so libera som apos um
+// toque; o primeiro toque em qualquer lugar ja destrava.
+document.addEventListener('pointerdown',()=>{
+  if(ouvindo&&room){ try{room.startAudio();}catch(e){} aplicarAudioWebrtc(); }
+  if(ouvindo&&audioCtx) audioCtx.resume().catch(()=>{});
+},{passive:true});
 // v1.0.23 Falar: motorista ativou no app = libera na hora.
 // Token antigo pode ter nascido sem permissao de publicar:
 // ao detectar liberacao, reconecta com token novo sozinho.
@@ -901,8 +903,8 @@ const btnFalar=document.getElementById('falar');
 function pintarFalar(){btnFalar.textContent=falando?'Falar: ligado':'Falar';
  btnFalar.style.opacity=podeFalarEu?'1':'.45';
  btnFalar.title=podeFalarEu?'Falar com o motorista'
-   :(conversaModo==='privado'?'Conversa privada com outra pessoa — você só assiste'
-     :'O motorista ainda não liberou a voz');
+   :(conversaModo==='privado'&&conversaSelId?'Conversa privada com outra pessoa — você só assiste'
+     :'O motorista ainda não liberou falar com ele');
  btnFalar.style.background=falando?'#c62828':'rgba(0,0,0,.65)';}
 async function reconectarComVoz(){
  if(reconectandoVoz)return; reconectandoVoz=true;
@@ -922,8 +924,8 @@ btnFalar.onclick=async()=>{
  if(!podeFalarEu){
    const el=document.getElementById('conversaEstado');
    el.textContent = conversaModo==='privado'
-     ? (conversaSelNome?'🔒 Privado com '+conversaSelNome+' — Falar bloqueado para você':'🤖 Automático — uma pessoa: privado; mais de uma: canal aberto')
-     : '🔇 O motorista ainda não liberou a voz de quem assiste';
+     ? '🔒 Conversa privada com '+(conversaSelNome||'outra pessoa')+' — Falar bloqueado para você'
+     : '🔇 O motorista ainda não liberou falar com ele';
    pintarFalar(); return;
  }
  if(!room||!tokenVoz){await reconectarComVoz();}
@@ -934,10 +936,10 @@ btnFalar.onclick=async()=>{
  if(falando && !ouvindo){ ouvindo=true; rotuloBotao();
    try{ await room.startAudio(); }catch(e){} aplicarAudioWebrtc(); }
  try{await room.localParticipant.setMicrophoneEnabled(falando);
-   if(falando){const pub=room.localParticipant.getTrackPublication(LK.Track.Source.Microphone);
+   if(falando){const pub=room.localParticipant.getTrackPublication(window.LivekitClient.Track.Source.Microphone) // v1.0.46 LK era local de conectarLiveKit: ReferenceError derrubava o Falar;
      if(pub){try{await pub.unmute();}catch(e){}}
      // confere de verdade: sem publicacao desmutada, nao finge ligado
-     const pub2=room.localParticipant.getTrackPublication(LK.Track.Source.Microphone);
+     const pub2=room.localParticipant.getTrackPublication(window.LivekitClient.Track.Source.Microphone) // v1.0.46 LK era local de conectarLiveKit: ReferenceError derrubava o Falar;
      if(!pub2 || !pub2.track || pub2.isMuted){
        document.getElementById('conversaEstado').textContent='⚠️ Microfone não ligou — permita o microfone no navegador e toque Falar de novo';
        falando=false; }
